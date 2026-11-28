@@ -19,7 +19,21 @@
 'use strict'
 
 const express = require('express')
-const { Webhook } = require('svix')
+
+// O svix 2.x é só módulo ES (index.mjs): na Vercel (Node 24) o require() dele falha e,
+// carregado no topo do arquivo, derrubava a rota inteira (o aviso do Resend dava 404).
+// Por isso é carregado só quando chega um aviso: require() primeiro (o Jest usa o pacote
+// simulado por aí) e, se o Node recusar, import() dinâmico, que lê módulo ES.
+let _Webhook = null
+async function loadWebhook() {
+    if (_Webhook) return _Webhook
+    try {
+        _Webhook = require('svix').Webhook
+    } catch (_) {
+        _Webhook = (await import('svix')).Webhook
+    }
+    return _Webhook
+}
 const { sendMail } = require('../utils/email')
 const { runInBackground } = require('../utils/background')
 
@@ -70,9 +84,10 @@ const webhookHandler = async (req, res) => {
     }
 
     // 1. Verificar assinatura svix
-    const wh = new Webhook(secret)
     let payload
     try {
+        const Webhook = await loadWebhook()
+        const wh = new Webhook(secret)
         payload = wh.verify(req.body, req.headers)
     } catch (err) {
         console.warn('[email/receive] Assinatura inválida:', err.message)
