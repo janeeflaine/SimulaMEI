@@ -38,6 +38,7 @@ function resetState() {
         link: { id: 7, userId: 42, phone: PHONE, reminderEnabled: true },
         user: { id: 42, name: 'Ana Souza', role: 'USER', planId: 2, isBlocked: 0, deletedAt: null, subscriptionStatus: 'active', planExpiresAt: null, planFeatures: PRATA },
         pending: null, // { nonce, action }
+        chatContext: null, // JSON das últimas mensagens (memória curta)
         linkCodeUserId: null,
         linkCodeWallets: { personalWalletId: null, businessWalletId: null },
         linkCount: 0,
@@ -95,6 +96,17 @@ function route(sql, params = []) {
         return { rows: state.pending ? [{ pendingAction: state.pending.action, pendingNonce: state.pending.nonce }] : [] }
     }
     if (q.includes('FROM users u LEFT JOIN plans p')) return { rows: state.user ? [state.user] : [] }
+    if (q.startsWith('SELECT "chatContext" FROM whatsapp_links')) {
+        return { rows: state.chatContext ? [{ chatContext: state.chatContext }] : [] }
+    }
+    if (q.startsWith('UPDATE whatsapp_links SET "chatContext" = $2')) {
+        state.chatContext = params[1]
+        return { rowCount: 1, rows: [] }
+    }
+    if (q.startsWith('UPDATE whatsapp_links SET "chatContext" = NULL')) {
+        state.chatContext = null
+        return { rowCount: 1, rows: [] }
+    }
     if (q.startsWith('UPDATE whatsapp_links SET "pendingNonce" = $2')) {
         state.pending = { nonce: params[1], action: params[2] }
         return { rowCount: 1, rows: [] }
@@ -291,6 +303,61 @@ describe('whatsappBot - mensagens recebidas', () => {
         await bot.handleIncomingMessage({ from: PHONE, id: 'wamid.audio2', type: 'audio', audio: { id: 'm2', mime_type: 'audio/ogg; codecs=opus' } })
         expect(mockWa.downloadMedia).toHaveBeenCalledWith('m2')
         expect(mockInterpret.mock.calls[0][0].media.mimeType).toBe('audio/ogg')
+    })
+
+    test('Foto de nota + pergunta do assistente + resposta "28": a resposta chega com a foto e a pergunta anteriores', async () => {
+        state.user.planId = 3
+        state.user.planFeatures = OURO
+        mockWa.downloadMedia.mockResolvedValue({ buffer: Buffer.from('jpg'), mimeType: 'image/jpeg' })
+
+        // 1. Foto sem texto: o assistente pergunta o valor e a conversa fica guardada
+        mockInterpret.mockResolvedValueOnce({ reply: 'Qual o valor?' })
+        await bot.handleIncomingMessage({ from: PHONE, id: 'wamid.nota1', type: 'image', image: { id: 'img9', mime_type: 'image/jpeg' } })
+        expect(mockInterpret.mock.calls[0][0].history).toEqual([])
+        const saved = JSON.parse(state.chatContext)
+        expect(saved).toEqual([
+            { role: 'user', text: '', mediaId: 'img9', mimeType: 'image/jpeg' },
+            { role: 'model', text: 'Qual o valor?' }
+        ])
+
+        // 2. "28": o Gemini recebe a foto (baixada de novo) e a pergunta junto com a resposta
+        mockInterpret.mockResolvedValueOnce({ action: 'registrar_lancamento', args: { tipo: 'DESPESA', valor: 28, descricao: 'Mercearia Ramos', destino: 'PESSOAL', forma_pagamento: 'Dinheiro' } })
+        await bot.handleIncomingMessage(textMsg('28'))
+        const second = mockInterpret.mock.calls[1][0]
+        expect(second.text).toBe('28')
+        expect(second.history[0].media.mimeType).toBe('image/jpeg')
+        expect(second.history[1]).toEqual({ role: 'model', text: 'Qual o valor?' })
+        expect(mockWa.downloadMedia).toHaveBeenLastCalledWith('img9')
+
+        // 3. Ação executada: a memória é apagada
+        expect(state.chatContext).toBeNull()
+        expect(lastButtonsBody()).toContain('Mercearia Ramos')
+    })
+
+    test('Memória guarda no máximo uma mídia (a mais recente) e poucas mensagens', async () => {
+        state.user.planId = 3
+        state.user.planFeatures = OURO
+        mockWa.downloadMedia.mockResolvedValue({ buffer: Buffer.from('jpg'), mimeType: 'image/jpeg' })
+        mockInterpret.mockResolvedValue({ reply: 'Qual o valor?' })
+        await bot.handleIncomingMessage({ from: PHONE, id: 'wamid.f1', type: 'image', image: { id: 'a1', mime_type: 'image/jpeg' } })
+        await bot.handleIncomingMessage({ from: PHONE, id: 'wamid.f2', type: 'image', image: { id: 'a2', mime_type: 'image/jpeg' } })
+        for (let i = 0; i < 4; i++) await bot.handleIncomingMessage(textMsg(`msg ${i}`))
+        const saved = JSON.parse(state.chatContext)
+        expect(saved.length).toBeLessThanOrEqual(6)
+        expect(saved.filter(t => t.mediaId).length).toBeLessThanOrEqual(1)
+    })
+
+    test('Se a mídia anterior não puder ser baixada, a conversa segue só com o texto', async () => {
+        state.chatContext = JSON.stringify([
+            { role: 'user', text: '', mediaId: 'sumiu', mimeType: 'image/jpeg' },
+            { role: 'model', text: 'Qual o valor?' }
+        ])
+        mockWa.downloadMedia.mockRejectedValue(new Error('404'))
+        mockInterpret.mockResolvedValue({ reply: 'Pode mandar a foto de novo?' })
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+        await bot.handleIncomingMessage(textMsg('28'))
+        warn.mockRestore()
+        expect(mockInterpret.mock.calls[0][0].history[0]).toEqual({ role: 'user', text: '', mediaLost: true })
     })
 
     test('Tocar numa conta da lista marca como paga só se for do usuário', async () => {

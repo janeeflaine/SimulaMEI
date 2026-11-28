@@ -472,6 +472,14 @@ const init = async () => {
       console.log('Migration note (whatsapp v2):', waMigErr.message)
     }
 
+    // WhatsApp: memória curta da conversa (últimas mensagens, apagada em 10 minutos ou após a ação)
+    try {
+      await pool.query('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContext" TEXT')
+      await pool.query('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContextExpiresAt" TIMESTAMP')
+    } catch (waCtxErr) {
+      console.log('Migration note (whatsapp chat context):', waCtxErr.message)
+    }
+
     // Ensure status and dueDate columns exist (migration for existing tables)
     try {
       await pool.query('ALTER TABLE finance_transactions ADD COLUMN IF NOT EXISTS status TEXT DEFAULT \'PAID\'')
