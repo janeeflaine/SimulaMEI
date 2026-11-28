@@ -88,7 +88,9 @@ const webhookHandler = async (req, res) => {
     try {
         const Webhook = await loadWebhook()
         const wh = new Webhook(secret)
-        payload = wh.verify(req.body, req.headers)
+        // No svix 2.x o verify() só valida (não devolve o conteúdo): lê o corpo depois de validar.
+        const verified = wh.verify(req.body, req.headers)
+        payload = verified || JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body))
     } catch (err) {
         console.warn('[email/receive] Assinatura inválida:', err.message)
         return res.sendStatus(400)
