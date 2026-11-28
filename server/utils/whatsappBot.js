@@ -22,6 +22,11 @@ const { matchCategory } = require('./categoryMatcher')
 
 const RATE_LIMIT_PER_HOUR = 30
 const PENDING_TTL_MINUTES = 30
+// Memória curta da conversa: as últimas mensagens ficam guardadas por poucos minutos,
+// só enquanto o assistente espera uma resposta (ex: mandou a foto, ele perguntou o valor).
+const CHAT_CONTEXT_TTL_MINUTES = 10
+const CHAT_CONTEXT_MAX_TURNS = 6
+const CHAT_CONTEXT_TEXT_MAX = 500
 const LINK_CODE_TTL_MINUTES = 15
 const EVENTS_RETENTION_DAYS = 30
 const MEDIA_TYPES = ['audio', 'image', 'document']
@@ -110,6 +115,73 @@ async function consumePending(linkId, nonce) {
     )
     if (!row || !row.pendingAction) return null
     try { return JSON.parse(row.pendingAction) } catch (_) { return null }
+}
+
+// ─── Memória curta da conversa ───────────────────────────────────────────────
+// Sem isso cada mensagem era lida sozinha: a pessoa mandava a foto, o assistente
+// perguntava o valor, ela respondia "28" e ele não sabia mais do que se tratava.
+// Guarda só o texto (cortado) e o id da última mídia na Meta (o arquivo não fica aqui);
+// apaga quando uma ação é executada ou em CHAT_CONTEXT_TTL_MINUTES.
+
+async function loadChatContext(linkId) {
+    const { rows: [row] } = await db.query(
+        `SELECT "chatContext" FROM whatsapp_links
+         WHERE id = $1 AND "chatContextExpiresAt" > NOW() AND "chatContext" IS NOT NULL`,
+        [linkId]
+    ).catch(() => ({ rows: [] }))
+    if (!row || !row.chatContext) return []
+    try {
+        const turns = JSON.parse(row.chatContext)
+        return Array.isArray(turns) ? turns : []
+    } catch (_) { return [] }
+}
+
+async function saveChatContext(linkId, turns) {
+    // Só a mídia mais recente é guardada (as anteriores viram só texto)
+    let mediaKept = false
+    const kept = turns.slice(-CHAT_CONTEXT_MAX_TURNS).reverse().map(turn => {
+        const t = { role: turn.role === 'model' ? 'model' : 'user', text: String(turn.text || '').slice(0, CHAT_CONTEXT_TEXT_MAX) }
+        if (t.role === 'user' && turn.mediaId) {
+            if (!mediaKept) { t.mediaId = String(turn.mediaId); t.mimeType = String(turn.mimeType || ''); mediaKept = true }
+            else t.mediaLost = true
+        } else if (turn.mediaLost) t.mediaLost = true
+        return t
+    }).reverse()
+    await db.query(
+        `UPDATE whatsapp_links SET "chatContext" = $2,
+             "chatContextExpiresAt" = NOW() + ($3 || ' minutes')::interval
+         WHERE id = $1`,
+        [linkId, JSON.stringify(kept), String(CHAT_CONTEXT_TTL_MINUTES)]
+    ).catch(err => console.warn('[whatsapp] não salvou o contexto da conversa:', err.message))
+}
+
+async function clearChatContext(linkId) {
+    await db.query(
+        'UPDATE whatsapp_links SET "chatContext" = NULL, "chatContextExpiresAt" = NULL WHERE id = $1',
+        [linkId]
+    ).catch(() => {})
+}
+
+/** Baixa de novo a mídia guardada (pela Meta) para o Gemini ver a foto/áudio junto com a resposta. */
+async function hydrateHistory(turns) {
+    const history = []
+    for (const turn of turns) {
+        if (turn.role === 'user' && turn.mediaId) {
+            try {
+                const media = await wa.downloadMedia(turn.mediaId)
+                if (SUPPORTED_MEDIA_MIME.test(media.mimeType)) {
+                    history.push({ role: 'user', text: turn.text, media })
+                    continue
+                }
+            } catch (err) {
+                console.warn('[whatsapp] mídia anterior indisponível:', err.message)
+            }
+            history.push({ role: 'user', text: turn.text, mediaLost: true })
+            continue
+        }
+        history.push(turn)
+    }
+    return history
 }
 
 // ─── Validação do que o Gemini devolveu ──────────────────────────────────────
@@ -647,7 +719,8 @@ async function handleLinkCommand(phone, code) {
          ON CONFLICT (phone) DO UPDATE
          SET "userId" = EXCLUDED."userId", "optInAt" = NOW(), "reminderEnabled" = TRUE,
              "personalWalletId" = EXCLUDED."personalWalletId", "businessWalletId" = EXCLUDED."businessWalletId",
-             "pendingNonce" = NULL, "pendingAction" = NULL, "pendingExpiresAt" = NULL`,
+             "pendingNonce" = NULL, "pendingAction" = NULL, "pendingExpiresAt" = NULL,
+             "chatContext" = NULL, "chatContextExpiresAt" = NULL`,
         [ctx.id, phone, personal ? personal.id : null, business ? business.id : null]
     )
     const name = ownerFirstName(ctx, personal && personal.name)
@@ -781,6 +854,7 @@ async function handleIncomingMessage(msg) {
 
     // 6. Mídia
     let media = null
+    let mediaId = null
     if (MEDIA_TYPES.includes(msg.type)) {
         if (!fa.hasFeature(ctx, 'whatsapp_midia')) {
             return wa.sendText(phone, 'Áudios, fotos e PDFs fazem parte do plano Ouro. Por enquanto, me mande por texto, ex: "gastei 50 no mercado".')
@@ -799,21 +873,35 @@ async function handleIncomingMessage(msg) {
         if (!SUPPORTED_MEDIA_MIME.test(media.mimeType)) {
             return wa.sendText(phone, 'Esse tipo de arquivo eu não leio. Mande áudio, foto ou PDF.')
         }
+        mediaId = mediaInfo.id
     } else if (!text) {
         return wa.sendText(phone, 'Ainda não entendo esse tipo de mensagem. Mande texto, áudio ou foto.')
     }
 
-    const [categories, wallets] = await Promise.all([fa.listCategories(ctx.id), fa.listWallets(ctx.id)])
+    const [categories, wallets, previousTurns] = await Promise.all([
+        fa.listCategories(ctx.id), fa.listWallets(ctx.id), loadChatContext(link.id)
+    ])
     const personalWallet = wallets.find(w => w.id === link.personalWalletId)
     const result = await agent.interpret({
         text,
         media,
+        history: await hydrateHistory(previousTurns),
         userName: ownerFirstName(ctx, personalWallet && personalWallet.name),
         today: fa.todayISO(),
         categories,
         // Só nome e tipo: documentos (CPF/CNPJ) e fotos das carteiras não vão para a IA
         wallets: wallets.map(w => ({ name: w.name, accountType: w.accountType }))
     })
+    if (result && result.reply) {
+        // O assistente respondeu em texto (normalmente uma pergunta): lembra da conversa
+        await saveChatContext(link.id, [
+            ...previousTurns,
+            { role: 'user', text, mediaId, mimeType: media && media.mimeType },
+            { role: 'model', text: result.reply }
+        ])
+    } else if (previousTurns.length) {
+        await clearChatContext(link.id)
+    }
     return executeAgentResult(ctx, link, phone, result)
 }
 

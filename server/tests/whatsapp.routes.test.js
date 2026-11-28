@@ -271,7 +271,55 @@ describe('Agente Gemini', () => {
         expect(parts[0].inlineData).toEqual({ data: Buffer.from('abc').toString('base64'), mimeType: 'image/jpeg' })
     })
 
-    test('Tenta o próximo modelo se o primeiro falhar', async () => {
+    test('Desliga o "pensamento" do Gemini Flash (ele gastava o limite e a resposta vinha vazia)', async () => {
+        mockGenerate.mockResolvedValue({ text: 'ok' })
+        await agent.interpret({ ...base, text: 'oi' })
+        const { config } = mockGenerate.mock.calls[0][0]
+        expect(config.thinkingConfig).toEqual({ thinkingBudget: 0 })
+        expect(config.maxOutputTokens).toBeGreaterThanOrEqual(2048)
+    })
+
+    test('Resposta vazia tenta o próximo modelo e, se todos vierem vazios, pede para reenviar', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+        mockGenerate.mockResolvedValueOnce({ text: '', candidates: [{ finishReason: 'MAX_TOKENS' }] })
+            .mockResolvedValueOnce({ functionCalls: [{ name: 'resumo_do_mes', args: {} }] })
+        expect(await agent.interpret({ ...base, text: 'resumo' })).toEqual({ action: 'resumo_do_mes', args: {} })
+
+        mockGenerate.mockReset()
+        mockGenerate.mockResolvedValue({ text: '' })
+        const result = await agent.interpret({ ...base, text: 'resumo' })
+        warn.mockRestore()
+        expect(result.reply).toContain('Não consegui ler')
+    })
+
+    test('Mensagens anteriores vão antes da atual, com foto e pergunta do assistente', async () => {
+        mockGenerate.mockResolvedValue({ text: 'ok' })
+        await agent.interpret({
+            ...base,
+            text: '28',
+            history: [
+                { role: 'user', text: '', media: { buffer: Buffer.from('jpg'), mimeType: 'image/jpeg' } },
+                { role: 'model', text: 'Qual o valor?' },
+                { role: 'user', text: '', mediaLost: true }
+            ]
+        })
+        const { contents } = mockGenerate.mock.calls[0][0]
+        expect(contents.map(c => c.role)).toEqual(['user', 'model', 'user', 'user'])
+        expect(contents[0].parts[0].inlineData.mimeType).toBe('image/jpeg')
+        expect(contents[1].parts[0].text).toBe('Qual o valor?')
+        expect(contents[2].parts[0].text).toContain('não está mais disponível')
+        expect(contents[3].parts).toEqual([{ text: '28' }])
+    })
+
+    test('O prompt trata nota/cupom de mercado como despesa já paga', async () => {
+        mockGenerate.mockResolvedValue({ text: 'ok' })
+        await agent.interpret({ ...base, text: 'oi' })
+        const prompt = mockGenerate.mock.calls[0][0].config.systemInstruction
+        expect(prompt).toMatch(/nota de mercado[\s\S]*= DESPESA já paga/)
+        expect(prompt).toContain('cupom sem valor fiscal')
+    })
+
+        test('Tenta o próximo modelo se o primeiro falhar', async () => {
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
         mockGenerate.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce({ text: 'Oi! Posso ajudar com suas finanças.' })
         const result = await agent.interpret({ ...base, text: 'oi' })
