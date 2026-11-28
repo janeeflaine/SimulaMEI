@@ -121,7 +121,7 @@ async function forwardReceivedEmail(payload) {
             return
         }
 
-        const apiRes = await fetch(`https://api.resend.com/emails/${emailId}`, {
+        const apiRes = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, {
             headers: { Authorization: `Bearer ${apiKey}` }
         })
         if (!apiRes.ok) {
