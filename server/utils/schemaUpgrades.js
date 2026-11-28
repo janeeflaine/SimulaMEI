@@ -94,6 +94,22 @@ const trialVerification = async (q) => {
     try { await q('ALTER TABLE trial_device_claims ENABLE ROW LEVEL SECURITY') } catch (_) { /* sem permissão: segue */ }
 }
 
+// WhatsApp: memória curta da conversa (últimas mensagens, apagada em 10 minutos ou após
+// a ação). Sem as colunas o VINCULAR de um número dava erro (utils/whatsappBot.js).
+const whatsappChatContext = async (q) => {
+    await q('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContext" TEXT')
+    await q('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContextExpiresAt" TIMESTAMP')
+}
+
+// Compras no cartão lançadas pelo Extrato entram na fatura do cartão (utils/cardInvoiceLink.js):
+// "origin" diz de onde veio o item (INVOICE = fatura importada, STATEMENT = Extrato) e as
+// compras já lançadas antes desta correção são colocadas nas suas faturas
+const statementCardItems = async (q) => {
+    await q(`ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS origin TEXT DEFAULT 'INVOICE'`)
+    await q('CREATE INDEX IF NOT EXISTS idx_finance_transactions_invoice_item ON finance_transactions (invoice_item_id) WHERE invoice_item_id IS NOT NULL')
+    await require('./cardInvoiceLink').linkMissingStatementPurchases(q)
+}
+
 const UPGRADES = [
     { table: 'user_alerts', column: 'lastSentKey', run: alertSentKey },
     { table: 'finance_transactions', column: 'transferId', run: transferLinks },
@@ -101,6 +117,8 @@ const UPGRADES = [
     { table: 'calculation_rules', column: 'minimumWage', run: rulesMinimumWage },
     { table: 'auth_attempts', column: 'key', run: authAttempts },
     { table: 'trial_claims', column: 'email_hash', run: trialClaims },
+    { table: 'whatsapp_links', column: 'chatContextExpiresAt', run: whatsappChatContext },
+    { table: 'invoice_items', column: 'origin', run: statementCardItems },
     // Por último: a tabela é a marca de que as colunas de users também foram criadas
     { table: 'trial_device_claims', column: 'device_hash', run: trialVerification }
 ]
@@ -122,4 +140,4 @@ async function applyMissing(q) {
     return ran
 }
 
-module.exports = { alertSentKey, transferLinks, meiLimitYear, rulesMinimumWage, authAttempts, trialClaims, trialVerification, applyMissing, UPGRADES }
+module.exports = { alertSentKey, transferLinks, meiLimitYear, rulesMinimumWage, authAttempts, trialClaims, trialVerification, whatsappChatContext, statementCardItems, applyMissing, UPGRADES }

@@ -5,6 +5,7 @@ const { db, pool } = require('../db')
 const { authMiddleware } = require('../middleware/auth')
 const { validateWalletOwnership, validateReferenceOwnership } = require('../middleware/walletSecurity')
 const { calculateBillingDate } = require('../utils/billingDate')
+const cardInvoiceLink = require('../utils/cardInvoiceLink')
 const { isValidCpf, isValidCnpj, formatCpf, formatCnpj } = require('../utils/brDocument')
 const { featureGuard } = require('../middleware/planGuard')
 const cartoesGuard = featureGuard('cartoes')
@@ -581,6 +582,7 @@ router.post('/transactions', authMiddleware, checkTransactionLimit, validateWall
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
             [req.user.id, type, target, amount, date, finalCategoryId, paymentMethod, finalCardId, description, isRecurring, isSubscription, status, finalDueDate, finalBusinessUnitId, billingDate]
         )
+        await syncCardInvoice(newTransaction)
         res.json(newTransaction)
     } catch (err) {
         console.error('Erro ao criar transação:', err)
@@ -722,6 +724,7 @@ router.patch('/transactions/:id', authMiddleware, validateWalletOwnership, valid
             updated.billing_date = newBillingDate;
         }
 
+        await syncCardInvoice(updated);
         res.json(updated);
     } catch (err) {
         console.error('Erro ao atualizar transação:', err);
@@ -740,7 +743,26 @@ const DELETE_WITH_PAIR = `
             WHERE id = ANY($1::int[]) AND "userId" = $2 AND "transferId" IS NOT NULL
         )
     )
-    RETURNING id, "transferId", type, amount, status`
+    RETURNING id, "transferId", type, amount, status, invoice_item_id`
+
+// Compra no cartão do Extrato entra (ou sai) da fatura do cartão. Se falhar, a compra
+// continua gravada e entra na fatura no próximo início do servidor (utils/cardInvoiceLink.js).
+async function syncCardInvoice(tx) {
+    if (!tx) return
+    try {
+        await cardInvoiceLink.syncStatementPurchase((sql, params) => db.query(sql, params), tx)
+    } catch (err) {
+        console.error('Compra não entrou na fatura do cartão:', err.message)
+    }
+}
+
+async function removeFromCardInvoices(userId, rows) {
+    try {
+        await cardInvoiceLink.removeStatementItems((sql, params) => db.query(sql, params), userId, rows.map(r => r.invoice_item_id))
+    } catch (err) {
+        console.error('Não deu para tirar a compra da fatura do cartão:', err.message)
+    }
+}
 
 router.delete('/transactions/:id', authMiddleware, async (req, res) => {
     try {
@@ -748,6 +770,7 @@ router.delete('/transactions/:id', authMiddleware, async (req, res) => {
         if (!id) return res.status(404).json({ message: 'Transação não encontrada' })
         const { rows } = await db.query(DELETE_WITH_PAIR, [[id], req.user.id])
         if (rows.length === 0) return res.status(404).json({ message: 'Transação não encontrada' })
+        await removeFromCardInvoices(req.user.id, rows)
         res.json({
             message: rows.length > 1 ? 'Transferência excluída (saída e entrada).' : 'Transação excluída com sucesso',
             deletedIds: rows.map(r => r.id),
@@ -772,6 +795,7 @@ router.post('/transactions/bulk-delete', authMiddleware, async (req, res) => {
     }
     try {
         const { rows } = await db.query(DELETE_WITH_PAIR, [cleanIds, req.user.id])
+        await removeFromCardInvoices(req.user.id, rows)
         const rowCount = rows.length
         res.json({ message: `${rowCount} transação(ões) excluída(s) com sucesso.`, deletedCount: rowCount, deletedIds: rows.map(r => r.id), deleted: rows })
     } catch (err) {

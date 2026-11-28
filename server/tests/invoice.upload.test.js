@@ -66,7 +66,7 @@ beforeEach(() => {
         if (q.startsWith('INSERT INTO invoice_uploads')) return { rows: [{ id: 55 }] }
         if (q.startsWith('SELECT id FROM card_invoices')) return { rows: state.existingInvoice ? [{ id: state.existingInvoice }] : [] }
         if (q.startsWith('INSERT INTO card_invoices')) return { rows: [{ id: 300 }] }
-        if (q.startsWith('SELECT description, amount, "transactionDate" FROM invoice_items')) return { rows: state.confirmedInInvoice }
+        if (q.startsWith('SELECT description, amount, "transactionDate", origin FROM invoice_items')) return { rows: state.confirmedInInvoice }
         if (q.startsWith('INSERT INTO invoice_items')) {
             return { rows: [{ id: 900 + sql.filter(s => s.q.startsWith('INSERT INTO invoice_items')).length, description: params[2], amount: params[3], transactionDate: params[4], installment: params[7] }] }
         }
@@ -246,6 +246,29 @@ describe('Enviar fatura: resposta da IA', () => {
         expect(res.body.alreadyConfirmedCount).toBe(1)
         expect(res.body.items.map(i => i.alreadyInInvoice)).toEqual([true, false])
         expect(ran('DELETE FROM invoice_items WHERE "invoiceId" = $1 AND "isConfirmed" = FALSE')).toHaveLength(1)
+    })
+
+    test('compra lançada pelo Extrato (descrição diferente) é reconhecida pelo valor e data próxima', async () => {
+        state.existingInvoice = 300
+        // Na fatura: "MERCADO BOM PRECO" 80,00 em 05/10. No Extrato a pessoa escreveu "Compras" em 03/10.
+        state.confirmedInInvoice = [{ description: 'Compras', amount: 80, transactionDate: new Date('2026-10-03T00:00:00Z'), origin: 'STATEMENT' }]
+        const res = await send()
+        expect(res.status).toBe(201)
+        expect(res.body.items.map(i => i.alreadyInInvoice)).toEqual([true, false])
+    })
+
+    test('compra do Extrato com mesmo valor mas data muito longe não é marcada como repetida', async () => {
+        state.existingInvoice = 300
+        state.confirmedInInvoice = [{ description: 'Compras', amount: 80, transactionDate: new Date('2026-09-20T00:00:00Z'), origin: 'STATEMENT' }]
+        const res = await send()
+        expect(res.body.items.map(i => i.alreadyInInvoice)).toEqual([false, false])
+    })
+
+    test('descrição diferente só casa pelo valor se a compra veio do Extrato', async () => {
+        state.existingInvoice = 300
+        state.confirmedInInvoice = [{ description: 'Outra loja', amount: 80, transactionDate: new Date('2026-10-05T00:00:00Z'), origin: 'INVOICE' }]
+        const res = await send()
+        expect(res.body.items.map(i => i.alreadyInInvoice)).toEqual([false, false])
     })
 })
 
