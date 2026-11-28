@@ -109,7 +109,14 @@ async function syncItemToStatement(q, userId, item, cardInfo) {
 
     const existCheck = await q.query('SELECT id FROM finance_transactions WHERE invoice_item_id = $1', [item.id])
 
-    if (existCheck.rows.length > 0) {
+    if (existCheck.rows.length > 0 && item.origin === 'STATEMENT') {
+        // Compra lançada pelo Extrato: carteira e mês da fatura continuam os do lançamento
+        await q.query(`
+            UPDATE finance_transactions
+            SET amount = $1, date = $2, "categoryId" = $3, description = $4
+            WHERE invoice_item_id = $5
+        `, [item.amount, transactionDate, item.categoryId, item.description, item.id])
+    } else if (existCheck.rows.length > 0) {
         await q.query(`
             UPDATE finance_transactions
             SET amount = $1, date = $2, "categoryId" = $3, description = $4, "business_unit_id" = $5, target = $6, "billing_date" = $7
@@ -774,6 +781,24 @@ const itemKey = (item) => `${amountDate(item)}|${comparableText(item.description
 const looseKey = (item) => `${amountDate(item)}|${comparableText(item.description).split(' ')[0] || ''}`
 const isoDate = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (typeof v === 'string' ? v.slice(0, 10) : null))
 
+// Compra lançada pelo Extrato com o mesmo valor e data até STATEMENT_MATCH_DAYS dias de
+// diferença (a fatura costuma mostrar a data de processamento); a de data mais próxima
+const STATEMENT_MATCH_DAYS = 5
+const dayNumber = (iso) => (iso ? Math.round(Date.parse(`${iso}T12:00:00Z`) / 86400000) : null)
+function closestStatementPurchase(existing, item) {
+    const amount = Number(item.amount).toFixed(2)
+    const day = dayNumber(item.transactionDate)
+    let best = null
+    let bestGap = Infinity
+    for (const e of existing) {
+        if (e.used || e.origin !== 'STATEMENT' || Number(e.amount).toFixed(2) !== amount) continue
+        const other = dayNumber(e.transactionDate)
+        const gap = day === null || other === null ? STATEMENT_MATCH_DAYS : Math.abs(day - other)
+        if (gap <= STATEMENT_MATCH_DAYS && gap < bestGap) { best = e; bestGap = gap }
+    }
+    return best
+}
+
 // Confere cada compra que a IA leu: o que não dá para gravar fica de fora
 const sanitizeAiItems = (items) => (Array.isArray(items) ? items : [])
     .map(item => ({
@@ -949,7 +974,7 @@ router.post('/upload', authMiddleware, uploadFaturasGuard, (req, res, next) => {
                 )
                 // Compras já lançadas nessa fatura: as iguais vêm marcadas como repetidas
                 const { rows } = await client.query(
-                    'SELECT description, amount, "transactionDate" FROM invoice_items WHERE "invoiceId" = $1 AND "isConfirmed" = TRUE',
+                    'SELECT description, amount, "transactionDate", origin FROM invoice_items WHERE "invoiceId" = $1 AND "isConfirmed" = TRUE',
                     [invoiceId]
                 )
                 alreadyConfirmed = rows
@@ -964,7 +989,9 @@ router.post('/upload', authMiddleware, uploadFaturasGuard, (req, res, next) => {
                 invoiceId = newInv.id
             }
 
-            // Compras já lançadas: primeiro casa pela descrição inteira, depois pela primeira palavra
+            // Compras já lançadas: primeiro casa pela descrição inteira, depois pela primeira palavra.
+            // As lançadas pelo Extrato têm a descrição que a pessoa escreveu ("Tênis"), diferente
+            // da fatura ("NETSHOES*LOJA"): casam pelo mesmo valor e data próxima.
             const existing = alreadyConfirmed.map(row => ({ ...row, transactionDate: isoDate(row.transactionDate), used: false }))
             const takeExisting = (item) => {
                 const strict = itemKey(item)
@@ -973,6 +1000,7 @@ router.post('/upload', authMiddleware, uploadFaturasGuard, (req, res, next) => {
                     const loose = looseKey(item)
                     found = existing.find(e => !e.used && looseKey(e) === loose)
                 }
+                if (!found) found = closestStatementPurchase(existing, item)
                 if (found) found.used = true
                 return !!found
             }

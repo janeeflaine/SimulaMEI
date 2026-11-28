@@ -474,8 +474,7 @@ const init = async () => {
 
     // WhatsApp: memória curta da conversa (últimas mensagens, apagada em 10 minutos ou após a ação)
     try {
-      await pool.query('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContext" TEXT')
-      await pool.query('ALTER TABLE whatsapp_links ADD COLUMN IF NOT EXISTS "chatContextExpiresAt" TIMESTAMP')
+      await upgrades.whatsappChatContext((sql, params) => pool.query(sql, params))
     } catch (waCtxErr) {
       console.log('Migration note (whatsapp chat context):', waCtxErr.message)
     }
@@ -674,6 +673,14 @@ const seedDefaults = async () => {
       await upgrades.trialVerification((sql, params) => pool.query(sql, params))
     } catch (trialErr) {
       console.log('Migration note (teste grátis):', trialErr.message)
+    }
+
+    // Compras no cartão lançadas pelo Extrato entram na fatura do cartão (utils/cardInvoiceLink.js).
+    // Idempotente: a cada início coloca na fatura as que ainda não estão.
+    try {
+      await upgrades.statementCardItems((sql, params) => pool.query(sql, params))
+    } catch (cardLinkErr) {
+      console.log('Migration note (compras do Extrato na fatura):', cardLinkErr.message)
     }
 
     // Default System Settings for Trial
