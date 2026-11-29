@@ -1,4 +1,4 @@
-/* Aviso de cookies (Pixel da Meta). Prefixo .ckc- */
+/* Aviso e gerenciador de cookies (LGPD, Meta e Google). Prefixo .ckc- */
 
 .ckc {
     position: fixed;
@@ -10,31 +10,75 @@
     justify-content: center;
     pointer-events: none;
 }
+
 .ckc__box {
     pointer-events: auto;
     display: flex;
-    align-items: center;
-    gap: 16px;
+    flex-direction: column;
+    gap: 14px;
     width: 100%;
-    max-width: 880px;
+    max-width: 980px;
     padding: 16px 20px;
     border-radius: 16px;
     background: #fff;
     border: 1px solid #e3e8ef;
     box-shadow: 0 20px 40px -20px rgba(18, 40, 74, 0.45);
     color: #0f172a;
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     line-height: 1.5;
 }
-.ckc__icon { flex: none; color: #12284a; }
-.ckc__text { margin: 0; flex: 1; min-width: 0; }
-.ckc__text a { color: #047857; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.ckc__actions { display: flex; gap: 8px; flex: none; }
-/* Os dois botões com o mesmo peso: recusar é tão fácil quanto aceitar */
+
+.ckc__main {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.ckc__icon {
+    flex: none;
+    color: #12284a;
+}
+
+.ckc__body {
+    flex: 1;
+    min-width: 0;
+}
+
+.ckc__title {
+    margin: 0 0 2px;
+    font-weight: 700;
+    font-size: 0.9375rem;
+    color: #12284a;
+}
+
+.ckc__text {
+    margin: 0;
+    color: #334155;
+}
+
+.ckc__text a {
+    color: #047857;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.ckc__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: none;
+}
+
+/* Aceitar e Recusar com o mesmo peso de interação (sem dark patterns) */
 .ckc__btn {
-    min-height: 44px;
-    min-width: 108px;
-    padding: 0 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 42px;
+    min-width: 104px;
+    padding: 0 16px;
     border-radius: 999px;
     border: 1.5px solid #12284a;
     background: #fff;
@@ -42,14 +86,146 @@
     font: inherit;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.ckc__btn:focus-visible { outline: 3px solid #10b981; outline-offset: 2px; }
-@media (hover: hover) { .ckc__btn:hover { background: #12284a; color: #fff; } }
 
-@media (max-width: 720px) {
-    .ckc { left: 8px; right: 8px; bottom: 8px; }
-    .ckc__box { flex-wrap: wrap; padding: 14px 16px; gap: 10px 12px; }
-    .ckc__icon { display: none; }
-    .ckc__actions { width: 100%; }
-    .ckc__btn { flex: 1; }
+.ckc__btn--primary {
+    background: #12284a;
+    color: #fff;
+}
+
+.ckc__btn--ghost {
+    border-color: #cbd5e1;
+    color: #334155;
+    min-width: auto;
+}
+
+.ckc__btn:focus-visible {
+    outline: 3px solid #10b981;
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    .ckc__btn:hover {
+        background: #12284a;
+        color: #fff;
+        border-color: #12284a;
+    }
+
+    .ckc__btn--primary:hover {
+        background: #0b1c36;
+        border-color: #0b1c36;
+    }
+
+    .ckc__btn--ghost:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+        border-color: #94a3b8;
+    }
+}
+
+.ckc__prefs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+    max-height: 48vh;
+    overflow-y: auto;
+}
+
+.ckc__pref-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    cursor: pointer;
+}
+
+.ckc__pref-item--locked {
+    cursor: default;
+}
+
+.ckc__pref-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.ckc__pref-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.ckc__pref-desc {
+    font-size: 0.8125rem;
+    color: #475569;
+}
+
+.ckc__badge {
+    flex: none;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #047857;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.ckc__toggle {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    accent-color: #12284a;
+    cursor: pointer;
+}
+
+.ckc__prefs-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 4px;
+}
+
+@media (max-width: 820px) {
+    .ckc {
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+    }
+
+    .ckc__box {
+        padding: 14px 16px;
+        gap: 12px;
+    }
+
+    .ckc__main {
+        flex-wrap: wrap;
+        gap: 10px 12px;
+    }
+
+    .ckc__icon {
+        display: none;
+    }
+
+    .ckc__actions {
+        width: 100%;
+    }
+
+    .ckc__btn {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .ckc__prefs-footer .ckc__btn {
+        width: 100%;
+    }
 }

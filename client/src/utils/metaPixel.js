@@ -1,19 +1,21 @@
 /**
- * Pixel da Meta, só com o aceite da pessoa (LGPD, art. 7º, I).
+ * Pixel da Meta, só com o aceite explícito da pessoa para cookies de Publicidade (LGPD, art. 7º, I).
  *
- * Desligado enquanto não houver VITE_META_PIXEL_ID nas variáveis da Vercel: sem o ID,
- * nada carrega e o aviso de cookies nem aparece. Com o ID, o aviso aparece uma vez;
- * o script da Meta só é baixado depois de "Aceitar". "Recusar" vale igual e pode ser
- * mudado em "Cookies" no rodapé.
- *
- * Eventos: PageView (cada página), CompleteRegistration (conta criada), StartTrial
- * (conta criada já no teste grátis) e Subscribe (assinatura confirmada). Nenhum dado
- * pessoal é mandado nos eventos (nada de e-mail, nome ou telefone).
+ * Integrado ao gerenciador unificado `cookieConsent.js`:
+ * - O script da Meta só é baixado depois que `ads: true` for aceito.
+ * - Se `VITE_META_PIXEL_ID` não estiver configurado, nenhum script da Meta é carregado,
+ *   mas o aviso de cookies continua funcionando normalmente para cookies essenciais e Google.
+ * - Eventos: PageView (cada página), CompleteRegistration (conta criada), StartTrial
+ *   (conta criada já no teste grátis) e Subscribe (assinatura confirmada). Nenhum dado
+ *   pessoal é enviado nos eventos (nada de e-mail, nome ou telefone).
  */
 
-const KEY = 'cookie-consent'
-const VERSION = 1
-const listeners = new Set()
+import {
+    getConsentPreferences,
+    saveConsentPreferences,
+    reopenConsentBanner,
+    onConsentPreferencesChange,
+} from './cookieConsent'
 
 export const PIXEL_ID = String(import.meta.env.VITE_META_PIXEL_ID || '').trim()
 export const pixelConfigured = /^\d{5,20}$/.test(PIXEL_ID)
@@ -21,27 +23,42 @@ export const pixelConfigured = /^\d{5,20}$/.test(PIXEL_ID)
 /** 'granted' | 'denied' | null (ainda não escolheu) */
 export function getConsent() {
     if (!pixelConfigured) return 'denied'
-    try {
-        const saved = JSON.parse(localStorage.getItem(KEY) || 'null')
-        if (saved && saved.v === VERSION && (saved.ads === true || saved.ads === false)) return saved.ads ? 'granted' : 'denied'
-    } catch { /* sem localStorage ou valor estragado */ }
-    return null
+    const prefs = getConsentPreferences()
+    if (!prefs) return null
+    return prefs.ads ? 'granted' : 'denied'
 }
 
 export function setConsent(granted) {
-    try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ads: !!granted, at: new Date().toISOString() })) } catch { /* sem localStorage */ }
+    const current = getConsentPreferences()
+    saveConsentPreferences({
+        analytics: current ? current.analytics : !!granted,
+        ads: !!granted,
+    })
+    applyPixelConsent(!!granted)
+}
+
+function applyPixelConsent(granted) {
+    if (!pixelConfigured) return
     if (granted) loadPixel()
-    else if (window.fbq) window.fbq('consent', 'revoke')
-    listeners.forEach(fn => fn(granted ? 'granted' : 'denied'))
+    else if (typeof window !== 'undefined' && window.fbq) {
+        window.fbq('consent', 'revoke')
+    }
 }
 
 /** Pede para o aviso de cookies abrir de novo (link "Cookies" do rodapé) */
 export function reopenConsent() {
-    listeners.forEach(fn => fn(null))
+    reopenConsentBanner()
 }
+
 export function onConsentChange(fn) {
-    listeners.add(fn)
-    return () => listeners.delete(fn)
+    return onConsentPreferencesChange(prefs => {
+        if (!prefs) {
+            fn(null)
+            return
+        }
+        applyPixelConsent(prefs.ads)
+        fn(prefs.ads ? 'granted' : 'denied')
+    })
 }
 
 let loaded = false

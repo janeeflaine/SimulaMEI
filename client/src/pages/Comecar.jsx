@@ -11,7 +11,7 @@ import PhoneDemo from '../components/landing/PhoneDemo'
 import InvoiceDemo from '../components/landing/InvoiceDemo'
 import { FEATURE_LABELS, sortPlans, formatBRL } from '../components/plans/planFeatures'
 import { COMPANY, CONTACT_EMAILS } from '../utils/legalInfo'
-import { pixelConfigured, reopenConsent } from '../utils/metaPixel'
+import { reopenConsentBanner } from '../utils/cookieConsent'
 import './Comecar.css'
 
 /**
@@ -424,7 +424,7 @@ export default function Comecar() {
                         <Link to="/politica-de-privacidade">Política de Privacidade</Link>
                         <Link to="/exclusao-de-dados">Exclusão de dados</Link>
                         <Link to="/contato">Contato</Link>
-                        {pixelConfigured && <button type="button" onClick={reopenConsent}>Cookies</button>}
+                        <button type="button" onClick={reopenConsentBanner}>Cookies</button>
                     </nav>
                     <p>
                         {COMPANY.productName} é um produto de {COMPANY.legalName}, CNPJ {COMPANY.cnpj}.

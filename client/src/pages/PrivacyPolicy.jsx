@@ -75,14 +75,21 @@ const SECTIONS = [
         content: (
             <>
                 <p>
-                    Anunciamos o {COMPANY.productName} no Facebook e no Instagram. Para saber quais anúncios trazem pessoas
-                    que criam conta, o site pode usar o <strong>Pixel da Meta</strong>, mas <strong>só se você tocar em Aceitar</strong> no
-                    aviso de cookies. Antes disso, nada da Meta é carregado. Recusar não muda nada no uso do site.
+                    No primeiro acesso, exibimos uma barra de consentimento para que você decida livremente quais categorias de cookies e armazenamento do navegador deseja autorizar. O site funciona normalmente caso você recuse as categorias não essenciais.
                 </p>
                 <ul>
-                    <li><strong>O que o Pixel registra:</strong> as páginas visitadas, a criação da conta, o início de um teste grátis e a assinatura de um plano, junto com dados técnicos do navegador (como o IP e os cookies da Meta). Não mandamos nome, e-mail, telefone nem dados financeiros.</li>
-                    <li><strong>Quem recebe:</strong> a Meta Platforms, que trata esses dados também conforme a política de privacidade dela.</li>
-                    <li><strong>Mudar de ideia:</strong> toque em Cookies, no rodapé do site, e escolha de novo. Você também pode apagar os cookies no navegador.</li>
+                    <li>
+                        <strong>Cookies e armazenamento essenciais (sempre ativos):</strong> mantêm sua sessão conectada, a segurança da conta contra fraudes e as preferências básicas do sistema.
+                    </li>
+                    <li>
+                        <strong>Análise e desempenho (Google — somente com seu aceite):</strong> caso ativados, utilizamos ferramentas do Google (como Google Analytics com Google Consent Mode v2) para entender o uso das páginas e melhorar o sistema, sem enviar dados cadastrais.
+                    </li>
+                    <li>
+                        <strong>Publicidade e medição (Meta e Google — somente com seu aceite):</strong> anunciamos o {COMPANY.productName} em plataformas como Facebook, Instagram (Meta) e Google. Com o seu aceite explícito, o <strong>Pixel da Meta</strong> e tags de medição do Google podem registrar páginas visitadas, criação de conta, início de teste grátis e assinatura de plano, sem enviar nome, e-mail, telefone ou dados financeiros.
+                    </li>
+                    <li>
+                        <strong>Quem recebe e como mudar de ideia:</strong> quando autorizados, os dados técnicos de navegação são tratados pela Meta Platforms e/ou pela Google LLC conforme as políticas de privacidade de cada plataforma. Você pode alterar ou revogar sua escolha a qualquer momento tocando em <strong>Cookies</strong>, no rodapé do site, ou limpando os dados do navegador.
+                    </li>
                 </ul>
             </>
         ),
