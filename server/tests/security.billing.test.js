@@ -183,6 +183,15 @@ describe('Webhook do Stripe: falha de pagamento', () => {
         return request(app).post('/api/stripe/webhook').set('stripe-signature', 't=1,v1=x').send('{}')
     }
 
+    test('reenvio do Stripe horas depois (evento antigo, assinatura nova) ainda é processado', async () => {
+        mockStripe.webhooks.constructEvent.mockReturnValue({
+            type: 'customer.subscription.deleted', created: Math.floor(Date.now() / 1000) - 6 * 3600, data: { object: { id: 'sub_1' } }
+        })
+        const res = await request(app).post('/api/stripe/webhook').set('stripe-signature', 't=1,v1=x').send('{}')
+        expect(res.status).toBe(200)
+        expect(updates[0].params).toEqual([1, 'sub_1'])
+    })
+
     test('fatura recusada usa o id da assinatura, não o da fatura', async () => {
         mockStripe.subscriptions.retrieve.mockResolvedValue({ id: 'sub_1', status: 'unpaid' })
         const res = await send('invoice.payment_failed', { id: 'in_123', subscription: 'sub_1' })
