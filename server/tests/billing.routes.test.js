@@ -234,6 +234,20 @@ describe('Checkout não cria assinatura dupla', () => {
         const res = await request(app).post('/api/stripe/create-checkout-session').send({ planId: 2 })
         expect(res.statusCode).toBe(200)
     })
+
+    test('Cliente do modo de teste que não existe no modo real: abre o checkout pelo e-mail', async () => {
+        state.user.stripeSubscriptionId = null
+        mockCurrentUser.stripeCustomerId = 'cus_teste_antigo'
+        mockStripe.checkout.sessions.create
+            .mockRejectedValueOnce(Object.assign(new Error('No such customer'), { code: 'resource_missing', param: 'customer' }))
+        const res = await request(app).post('/api/stripe/create-checkout-session').send({ planId: 2 })
+        expect(res.statusCode).toBe(200)
+        const calls = mockStripe.checkout.sessions.create.mock.calls
+        expect(calls[0][0].customer).toBe('cus_teste_antigo')
+        expect(calls[1][0].customer).toBeUndefined()
+        expect(calls[1][0].customer_email).toBe('ana@teste.com')
+        expect(mockDb.query.mock.calls.some(([sql, params]) => /"stripeCustomerId" = NULL/.test(sql) && params[0] === 42)).toBe(true)
+    })
 })
 
 describe('Cancelar assinatura (POST /api/plans/downgrade)', () => {

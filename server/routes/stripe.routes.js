@@ -57,7 +57,7 @@ router.post('/create-checkout-session', authMiddleware, async (req, res) => {
         // Sem payment_method_types: o Stripe oferece só as formas ativas no painel que
         // aceitam assinatura (cartão; boleto se estiver ligado). Pix não aceita assinatura
         // e, pedido aqui, fazia o Stripe recusar o checkout inteiro.
-        const session = await stripe.checkout.sessions.create({
+        const sessionParams = (customerId) => ({
             line_items: [
                 {
                     price: priceId,
@@ -65,7 +65,7 @@ router.post('/create-checkout-session', authMiddleware, async (req, res) => {
                 },
             ],
             mode: 'subscription',
-            ...(req.user.stripeCustomerId ? { customer: req.user.stripeCustomerId } : { customer_email: req.user.email }),
+            ...(customerId ? { customer: customerId } : { customer_email: req.user.email }),
             client_reference_id: String(req.user.id),
             success_url: `${domain}/planos?success=true&session_id={CHECKOUT_SESSION_ID}`,
             cancel_url: `${domain}/planos?canceled=true`,
@@ -74,6 +74,17 @@ router.post('/create-checkout-session', authMiddleware, async (req, res) => {
                 planId: String(plan.id)
             }
         })
+
+        let session
+        try {
+            session = await stripe.checkout.sessions.create(sessionParams(req.user.stripeCustomerId))
+        } catch (err) {
+            // Cliente que não existe nesta conta do Stripe (ex.: criado no modo de teste e o
+            // site passou para o modo real): esquece o código antigo e abre o checkout pelo e-mail.
+            if (!(req.user.stripeCustomerId && err && err.code === 'resource_missing')) throw err
+            await db.query('UPDATE users SET "stripeCustomerId" = NULL WHERE id = $1', [req.user.id])
+            session = await stripe.checkout.sessions.create(sessionParams(null))
+        }
 
         res.json({ id: session.id, url: session.url })
 
@@ -357,14 +368,11 @@ const webhookHandler = async (req, res) => {
 
     try {
         event = stripe.webhooks.constructEvent(req.body, sig, endpointSecret)
+        // Reenvio antigo é barrado pelo próprio constructEvent: a assinatura traz o horário
+        // do envio e só vale por 5 minutos. A idade do evento (event.created) não serve para
+        // isso: quando o site falha, o Stripe reenvia o mesmo evento por até 3 dias, e
+        // recusar por idade fazia esses reenvios (ativação, cancelamento) se perderem.
         console.log('Assinatura Stripe verificada com sucesso! Evento:', event.type)
-
-        // Replay protection — reject events older than 5 minutes
-        const eventAge = Math.floor(Date.now() / 1000) - event.created
-        if (eventAge > 300) {
-            console.warn(`⚠️ Webhook rejeitado: evento com ${eventAge}s de idade (limite: 300s)`)
-            return res.status(400).send('Webhook rejected: event too old (possible replay)')
-        }
     } catch (err) {
         console.error('🚨 FALHA NA VERIFICAÇÃO DO WEBHOOK STRIPE 🚨', err.message)
         return res.status(400).send(`Webhook Error: ${err.message}`)
