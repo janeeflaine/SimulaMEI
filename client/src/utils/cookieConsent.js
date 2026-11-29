@@ -151,6 +151,44 @@ export function getConsentPreferences() {
     return null
 }
 
+function expireCookie(name) {
+    if (typeof document === 'undefined') return
+    const host = window.location.hostname
+    const parts = host.split('.')
+    const domains = ['', host]
+    if (parts.length >= 2) {
+        domains.push(`.${parts.slice(-2).join('.')}`)
+    }
+    for (const domain of domains) {
+        const domainAttr = domain ? `; domain=${domain}` : ''
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domainAttr}`
+    }
+}
+
+function clearNonEssentialCookies(prefs) {
+    if (typeof document === 'undefined') return
+    const cookieNames = document.cookie
+        .split(';')
+        .map(c => c.trim().split('=')[0])
+        .filter(Boolean)
+
+    if (!prefs.analytics) {
+        for (const name of cookieNames) {
+            if (name === '_ga' || name.startsWith('_ga_') || name === '_gid' || name.startsWith('_gat')) {
+                expireCookie(name)
+            }
+        }
+    }
+
+    if (!prefs.ads) {
+        for (const name of cookieNames) {
+            if (name === '_fbp' || name === '_fbc' || name === '_gcl_au') {
+                expireCookie(name)
+            }
+        }
+    }
+}
+
 /**
  * Salva as preferências de consentimento e aplica imediatamente ao Google Consent Mode e scripts.
  */
@@ -170,6 +208,7 @@ export function saveConsentPreferences({ analytics = false, ads = false } = {}) 
     }
 
     updateGoogleConsent(prefs)
+    clearNonEssentialCookies(prefs)
     if (prefs.analytics || prefs.ads) {
         loadGoogleScripts(prefs)
     }

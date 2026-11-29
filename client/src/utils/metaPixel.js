@@ -45,6 +45,11 @@ function applyPixelConsent(granted) {
     }
 }
 
+// Mantém o Pixel da Meta sempre sincronizado com qualquer alteração no gerenciador central
+onConsentPreferencesChange(prefs => {
+    if (prefs) applyPixelConsent(prefs.ads)
+})
+
 /** Pede para o aviso de cookies abrir de novo (link "Cookies" do rodapé) */
 export function reopenConsent() {
     reopenConsentBanner()
