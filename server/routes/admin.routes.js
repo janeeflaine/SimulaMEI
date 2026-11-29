@@ -941,6 +941,91 @@ router.get('/system-status', (req, res) => {
     res.json(systemStatus())
 })
 
+// ========== ASSINATURAS DO MODO DE TESTE ==========
+// Ao passar o Stripe do modo de teste para o real, as contas que "pagaram" no teste
+// continuam num plano pago com uma assinatura que não existe na conta real (e o
+// Stripe nunca vai avisar o site). Esta ferramenta acha essas contas e as volta ao
+// Gratuito. Só funciona com a chave real: uma prévia com chave de teste ligada ao
+// mesmo banco veria os assinantes reais como "inexistentes" e os rebaixaria.
+const { stripeMode } = require('../utils/systemStatus')
+const ORPHAN_SCAN_LIMIT = 300
+
+async function findOrphanSubscriptions(stripe) {
+    const { rows } = await db.query(`
+        SELECT u.id, u.name, u.email, u."stripeSubscriptionId", p.name AS "planName"
+        FROM users u LEFT JOIN plans p ON p.id = u."planId"
+        WHERE u."stripeSubscriptionId" IS NOT NULL AND u."deletedAt" IS NULL
+        ORDER BY u.id LIMIT ${ORPHAN_SCAN_LIMIT}
+    `)
+    const orphans = []
+    let unchecked = 0
+    for (let i = 0; i < rows.length; i += 8) {
+        await Promise.all(rows.slice(i, i + 8).map(async (u) => {
+            try {
+                await stripe.subscriptions.retrieve(u.stripeSubscriptionId)
+            } catch (err) {
+                // Só "não existe" conta; erro de rede ou do Stripe não rebaixa ninguém
+                if (err && err.code === 'resource_missing') orphans.push(u)
+                else unchecked++
+            }
+        }))
+    }
+    orphans.sort((a, b) => a.id - b.id)
+    return { orphans, scanned: rows.length, unchecked, truncated: rows.length === ORPHAN_SCAN_LIMIT }
+}
+
+const orphanView = (u) => ({ id: u.id, name: u.name, email: u.email, planName: u.planName || 'Gratuito' })
+
+router.get('/stripe/test-subscriptions', async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try {
+        const mode = stripeMode()
+        const stripe = billing.getStripe()
+        if (mode !== 'live' || !stripe) return res.json({ mode, ready: false, users: [] })
+        const { orphans, scanned, unchecked, truncated } = await findOrphanSubscriptions(stripe)
+        res.json({ mode, ready: true, scanned, unchecked, truncated, users: orphans.map(orphanView) })
+    } catch (error) {
+        console.error('Test subscriptions scan error:', error)
+        res.status(500).json({ message: 'Não deu para conferir as assinaturas agora.' })
+    }
+})
+
+router.post('/stripe/test-subscriptions/fix', async (req, res) => {
+    try {
+        const stripe = billing.getStripe()
+        if (stripeMode() !== 'live' || !stripe) {
+            return res.status(409).json({ message: 'Isso só funciona com a chave real do Stripe (sk_live_) no site.' })
+        }
+        // A lista é refeita aqui: o servidor não confia em ids mandados pela tela
+        const { orphans } = await findOrphanSubscriptions(stripe)
+        if (orphans.length === 0) return res.json({ fixed: 0, message: 'Nenhuma conta para corrigir.' })
+
+        const { rows: [free] } = await db.query('SELECT id FROM plans WHERE price = 0 ORDER BY id LIMIT 1')
+        const ids = orphans.map(u => u.id)
+        await db.query(`
+            UPDATE users
+            SET "planId" = $1, "subscriptionStatus" = 'expired', "planExpiresAt" = NULL,
+                "stripeSubscriptionId" = NULL, "stripeCustomerId" = NULL, "stripePriceId" = NULL,
+                "updatedAt" = CURRENT_TIMESTAMP
+            WHERE id = ANY($2::int[]) AND "stripeSubscriptionId" = ANY($3::text[])
+        `, [free?.id || 1, ids, orphans.map(u => u.stripeSubscriptionId)])
+
+        await auditLogger.log({
+            level: 'WARN',
+            event_type: 'STRIPE_TEST_SUBSCRIPTIONS_CLEARED',
+            actor: { user_id: req.user.id, role: req.user.role },
+            context: req.context || {},
+            target: { resource_type: 'USER', resource_id: ids.join(',') },
+            changes: { old_value: orphans.map(u => ({ id: u.id, plan: u.planName })), new_value: { planId: free?.id || 1 } }
+        })
+
+        res.json({ fixed: ids.length, message: `${ids.length} ${ids.length === 1 ? 'conta voltou' : 'contas voltaram'} para o plano Gratuito.` })
+    } catch (error) {
+        console.error('Test subscriptions fix error:', error)
+        res.status(500).json({ message: 'Não deu para corrigir as contas agora. Nada foi alterado.' })
+    }
+})
+
 // ========== REPORTS ==========
 // Períodos aceitos (os nomes antigos week/month/year continuam valendo)
 const REPORT_PERIODS = {
