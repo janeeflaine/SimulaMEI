@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -27,6 +27,24 @@ export default function Register() {
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(false)
     const [loadingStatus, setLoadingStatus] = useState('')
+    // Plano que foi para o Stripe depois de criar a conta (para o botão Voltar)
+    const sentToStripePlan = useRef(null)
+
+    // Voltando do Stripe pelo botão Voltar, o navegador pode reabrir esta página
+    // da memória (bfcache), travada em "Abrindo o pagamento...". A conta já existe,
+    // então leva para Planos, onde dá para pagar de novo ou escolher outro plano.
+    useEffect(() => {
+        const onPageShow = (event) => {
+            if (!event.persisted || sentToStripePlan.current === null) return
+            const planId = sentToStripePlan.current
+            sentToStripePlan.current = null
+            setLoading(false)
+            setLoadingStatus('')
+            navigate(`/planos?pending=true&retryPlan=${planId}`, { replace: true })
+        }
+        window.addEventListener('pageshow', onPageShow)
+        return () => window.removeEventListener('pageshow', onPageShow)
+    }, [navigate])
     const [selectedPlan, setSelectedPlan] = useState(null)
     // Teste grátis para contas novas (Admin > Funcionalidades), só para quem entra pelo Gratuito
     const [trial, setTrial] = useState(null)
@@ -94,6 +112,7 @@ export default function Register() {
                     })
                     const stripeData = await readJson(stripeRes)
                     if (stripeRes.ok && stripeData.url) {
+                        sentToStripePlan.current = targetPlanId
                         window.location.href = stripeData.url
                         return
                     }

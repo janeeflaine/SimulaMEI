@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useConfirmDialog } from '../components/ui/ConfirmDialog'
 
@@ -28,6 +28,21 @@ export default function usePlanActions({ onChanged } = {}) {
     const { user, refreshUser } = useAuth()
     const [busy, setBusy] = useState(false)
     const { confirm, notify, dialog } = useConfirmDialog()
+
+    // Ao voltar do Stripe pelo botão Voltar, o navegador pode reabrir a página
+    // guardada na memória (bfcache) do jeito que ela estava, com os botões em
+    // "Aguarde...". Nesse caso destrava os botões e confere o plano de novo.
+    const refreshUserRef = useRef(refreshUser)
+    refreshUserRef.current = refreshUser
+    useEffect(() => {
+        const onPageShow = (event) => {
+            if (!event.persisted) return
+            setBusy(false)
+            refreshUserRef.current()
+        }
+        window.addEventListener('pageshow', onPageShow)
+        return () => window.removeEventListener('pageshow', onPageShow)
+    }, [])
 
     const authHeaders = () => ({
         'Authorization': `Bearer ${localStorage.getItem('token')}`,
