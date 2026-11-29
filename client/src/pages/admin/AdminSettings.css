@@ -74,3 +74,10 @@
     .ast-help { padding: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .ast-spin, .ast-spinner { animation: none; } }
+
+/* Assinaturas do modo de teste */
+.ast-testsubs { margin-top: 16px; }
+.ast-testsubs p { margin: 0 0 12px; font-size: 0.9375rem; color: var(--ast-muted); line-height: 1.55; }
+.ast-testsubs code { font-size: 0.8125rem; padding: 1px 6px; border-radius: 6px; background: var(--ast-paper); border: 1px solid var(--ast-line); }
+.ast-list { margin: 0 0 14px; padding-left: 18px; font-size: 0.9375rem; color: #334155; line-height: 1.6; overflow-wrap: anywhere; }
+.ast-error { color: #b91c1c !important; }

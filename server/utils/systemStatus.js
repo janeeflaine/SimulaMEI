@@ -91,7 +91,8 @@ function systemStatus() {
             ]
         },
     ]
-    return { environment: env, groups, checkedAt: new Date().toISOString() }
+    // stripeMode (live/test) não é segredo: a tela usa para a ferramenta das assinaturas de teste
+    return { environment: env, stripeMode: mode, groups, checkedAt: new Date().toISOString() }
 }
 
 module.exports = { systemStatus, stripeMode }
