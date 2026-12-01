@@ -3,6 +3,7 @@ const router = express.Router()
 const { db } = require('../db')
 const { authMiddleware } = require('../middleware/auth')
 const { getStripe, resolvePriceId, planIdForPrice, periodEnd, toDate, getLiveSubscription } = require('../utils/billing')
+const auditLogger = require('../utils/auditLogger')
 
 const userSubscriptionId = async (userId) => {
     const { rows: [row] } = await db.query('SELECT "stripeSubscriptionId", "planId" FROM users WHERE id = $1', [userId])
@@ -235,6 +236,16 @@ router.post('/change-plan', authMiddleware, async (req, res) => {
             WHERE id = $3
         `, [plan.id, priceId, req.user.id])
 
+        await auditLogger.log({
+            level: 'INFO',
+            event_type: 'SUBSCRIPTION_PLAN_CHANGED',
+            actor: { user_id: req.user.id, role: req.user.role },
+            context: req.context,
+            target: { resource_type: 'user', resource_id: req.user.id },
+            changes: { old_value: { planId: req.user.planId }, new_value: { planId: plan.id, planName: plan.name } },
+            metadata: { upgrade: isUpgrade, subscriptionId: subscription.id }
+        })
+
         res.json({
             changed: true,
             upgrade: isUpgrade,
@@ -287,6 +298,7 @@ router.get('/verify-session', authMiddleware, async (req, res) => {
             : null
 
         if (subscription) {
+            const alreadyActive = req.user.stripeSubscriptionId === subscription.id && req.user.subscriptionStatus === 'active'
             await db.query(`
                 UPDATE users 
                 SET "stripeCustomerId" = $1, 
@@ -300,6 +312,18 @@ router.get('/verify-session', authMiddleware, async (req, res) => {
 
             const planRes = await db.query('SELECT name FROM plans WHERE id = $1', [planId])
             const planName = planRes.rows[0]?.name || 'Premium'
+
+            if (!alreadyActive) {
+                await auditLogger.log({
+                    level: 'INFO',
+                    event_type: 'SUBSCRIPTION_ACTIVATED',
+                    actor: { user_id: userId, role: req.user.role },
+                    context: req.context,
+                    target: { resource_type: 'user', resource_id: userId },
+                    changes: { old_value: { planId: req.user.planId }, new_value: { planId, planName } },
+                    metadata: { subscriptionId: subscription.id, source: 'verify-session' }
+                })
+            }
 
             return res.json({
                 verified: true,
@@ -339,17 +363,30 @@ const subscriptionIdOf = (event) => {
     return idOf(obj.subscription) || idOf(obj.parent?.subscription_details?.subscription)
 }
 
-const downgradeSubscription = async (subscriptionId) => {
+const downgradeSubscription = async (subscriptionId, { context = {}, eventType = null, level = 'INFO' } = {}) => {
     const freePlanResult = await db.query('SELECT id FROM plans WHERE price = 0 LIMIT 1')
     const freePlanId = freePlanResult.rows[0]?.id || 1
-    await db.query(`
+    const result = await db.query(`
         UPDATE users 
         SET "subscriptionStatus" = 'expired', 
             "planId" = $1,
             "planExpiresAt" = NULL,
             "updatedAt" = CURRENT_TIMESTAMP
         WHERE "stripeSubscriptionId" = $2
+        RETURNING id
     `, [freePlanId, subscriptionId])
+    const affectedUserId = result?.rows?.[0]?.id
+    if (affectedUserId) {
+        await auditLogger.log({
+            level,
+            event_type: 'SUBSCRIPTION_CANCELED',
+            actor: { user_id: affectedUserId },
+            context,
+            target: { resource_type: 'user', resource_id: affectedUserId },
+            changes: { new_value: { planId: freePlanId, subscriptionStatus: 'expired' } },
+            metadata: { subscriptionId, eventType }
+        })
+    }
 }
 
 const webhookHandler = async (req, res) => {
@@ -401,6 +438,15 @@ const webhookHandler = async (req, res) => {
                                 "updatedAt" = CURRENT_TIMESTAMP
                             WHERE id = $4
                         `, [customerId, subscriptionId, planId, userId])
+                        await auditLogger.log({
+                            level: 'INFO',
+                            event_type: 'SUBSCRIPTION_ACTIVATED',
+                            actor: { user_id: Number(userId) || userId },
+                            context: req.context,
+                            target: { resource_type: 'user', resource_id: userId },
+                            changes: { new_value: { planId: Number(planId) || planId, subscriptionStatus: 'active' } },
+                            metadata: { subscriptionId, eventType: event.type }
+                        })
                         console.log(`User ${userId} successfully subscribed via Stripe (${event.type})!`)
                     }
                 }
@@ -420,7 +466,12 @@ const webhookHandler = async (req, res) => {
                         ? await getLiveSubscription(stripe, subId)
                         : null
                     if (subId && !stillLive) {
-                        await downgradeSubscription(subId)
+                        const isFailure = event.type.includes('failed')
+                        await downgradeSubscription(subId, {
+                            context: req.context,
+                            eventType: event.type,
+                            level: isFailure ? 'WARN' : 'INFO'
+                        })
                         console.log(`Subscription ${subId} canceled/failed (${event.type}). User downgraded.`)
                     }
                 }
@@ -431,7 +482,11 @@ const webhookHandler = async (req, res) => {
                     const subscription = event.data.object
                     // Cobrança falhou de vez, assinatura cancelada ou vencida: volta ao Gratuito
                     if (DOWNGRADE_STATUSES.includes(subscription.status)) {
-                        await downgradeSubscription(subscription.id)
+                        await downgradeSubscription(subscription.id, {
+                            context: req.context,
+                            eventType: event.type,
+                            level: subscription.status === 'unpaid' ? 'WARN' : 'INFO'
+                        })
                         console.log(`Subscription ${subscription.id} is ${subscription.status}. User downgraded.`)
                     } else if (subscription.status === 'active' || subscription.status === 'trialing') {
                         // Plano segue o preço da assinatura (troca feita no site ou no painel do Stripe)
@@ -439,7 +494,7 @@ const webhookHandler = async (req, res) => {
                         const planId = await planIdForPrice(priceId)
                         // Cancelada para o fim do período: continua no plano até essa data
                         const canceling = !!subscription.cancel_at_period_end
-                        await db.query(`
+                        const updated = await db.query(`
                             UPDATE users
                             SET "subscriptionStatus" = $2,
                                 "planExpiresAt" = $3,
@@ -447,7 +502,19 @@ const webhookHandler = async (req, res) => {
                                 "stripePriceId" = COALESCE($5, "stripePriceId"),
                                 "updatedAt" = CURRENT_TIMESTAMP
                             WHERE "stripeSubscriptionId" = $1
+                            RETURNING id
                         `, [subscription.id, canceling ? 'canceling' : 'active', canceling ? toDate(periodEnd(subscription)) : null, planId, planId ? priceId : null])
+                        const affectedUserId = updated?.rows?.[0]?.id
+                        if (affectedUserId && canceling) {
+                            await auditLogger.log({
+                                level: 'INFO',
+                                event_type: 'SUBSCRIPTION_CANCEL_SCHEDULED',
+                                actor: { user_id: affectedUserId },
+                                context: req.context,
+                                target: { resource_type: 'user', resource_id: affectedUserId },
+                                metadata: { subscriptionId: subscription.id, expiresAt: toDate(periodEnd(subscription)) }
+                            })
+                        }
                     }
                 }
                 break;

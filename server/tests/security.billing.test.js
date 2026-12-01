@@ -224,8 +224,28 @@ describe('Webhook do Stripe: falha de pagamento', () => {
         expect(updates[0].params).toEqual([1, 'sub_1'])
     })
 
-    test('assinatura cancelada rebaixa para o Gratuito', async () => {
+    test('assinatura cancelada rebaixa para o Gratuito e registra na auditoria', async () => {
+        const auditLogger = require('../utils/auditLogger')
         await send('customer.subscription.deleted', { id: 'sub_1', status: 'canceled' })
         expect(updates[0].params).toEqual([1, 'sub_1'])
+        expect(auditLogger.log).toHaveBeenCalledWith(expect.objectContaining({
+            event_type: 'SUBSCRIPTION_CANCELED',
+            target: expect.objectContaining({ resource_type: 'user' })
+        }))
+    })
+
+    test('checkout pago pelo webhook ativa a assinatura e registra na auditoria', async () => {
+        const auditLogger = require('../utils/auditLogger')
+        await send('checkout.session.completed', {
+            client_reference_id: '42',
+            customer: 'cus_1',
+            subscription: 'sub_nova',
+            payment_status: 'paid',
+            metadata: { userId: '42', planId: '2' }
+        })
+        expect(auditLogger.log).toHaveBeenCalledWith(expect.objectContaining({
+            event_type: 'SUBSCRIPTION_ACTIVATED',
+            actor: { user_id: 42 }
+        }))
     })
 })
