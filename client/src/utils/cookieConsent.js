@@ -17,6 +17,7 @@ export const CONSENT_VERSION = 2
 
 export const GA_MEASUREMENT_ID = String(import.meta.env.VITE_GA_MEASUREMENT_ID || '').trim()
 export const GOOGLE_ADS_ID = String(import.meta.env.VITE_GOOGLE_ADS_ID || '').trim()
+export const GOOGLE_ADS_SUBSCRIBE_SEND_TO = String(import.meta.env.VITE_GOOGLE_ADS_SUBSCRIBE_SEND_TO || '').trim()
 export const GTM_ID = String(import.meta.env.VITE_GTM_ID || '').trim()
 
 export const gaConfigured = /^G-[A-Z0-9]+$/i.test(GA_MEASUREMENT_ID)
@@ -244,4 +245,25 @@ export function trackGooglePageView(path) {
     const prefs = getConsentPreferences()
     if (!prefs?.analytics || !gaConfigured || typeof window === 'undefined' || typeof window.gtag !== 'function') return
     window.gtag('event', 'page_view', { page_path: path })
+}
+
+/**
+ * Envia conversão do Google Ads somente quando o usuário aceitou cookies de publicidade.
+ * @param {string} sendTo - Código no formato 'AW-XXXXXXXXXX/YYYYYYYYYYYY'
+ * @param {{ value?: number, currency?: string, transactionId?: string }} [options]
+ */
+export function trackGoogleAdsConversion(sendTo, { value = 1.0, currency = 'BRL', transactionId } = {}) {
+    if (!sendTo || !googleAdsConfigured || typeof window === 'undefined' || typeof window.gtag !== 'function') return
+    const prefs = getConsentPreferences()
+    if (!prefs?.ads) return
+
+    const payload = {
+        send_to: sendTo,
+        value: Number.isFinite(Number(value)) ? Number(value) : 1.0,
+        currency,
+    }
+    if (transactionId) {
+        payload.transaction_id = String(transactionId)
+    }
+    window.gtag('event', 'conversion', payload)
 }

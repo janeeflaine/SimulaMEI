@@ -6,6 +6,7 @@ import PlanComparison, { PlanTableButton } from '../components/plans/PlanCompari
 import { useFeatureOrder, tierOf, formatBRL, sortPlans } from '../components/plans/planFeatures'
 import usePlanActions from '../hooks/usePlanActions'
 import { track } from '../utils/metaPixel'
+import { GOOGLE_ADS_SUBSCRIBE_SEND_TO, trackGoogleAdsConversion } from '../utils/cookieConsent'
 import './Plans.css'
 
 const FAQ = [
@@ -89,6 +90,11 @@ export default function Plans() {
             if (res.ok && data.verified) {
                 await refreshUser()
                 track('Subscribe')
+                trackGoogleAdsConversion(GOOGLE_ADS_SUBSCRIBE_SEND_TO, {
+                    value: data.amountTotal ?? 1.0,
+                    currency: 'BRL',
+                    transactionId: sessionId
+                })
                 setVerificationState({
                     loading: false,
                     success: true,

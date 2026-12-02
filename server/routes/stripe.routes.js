@@ -330,6 +330,7 @@ router.get('/verify-session', authMiddleware, async (req, res) => {
                 status: 'active',
                 planId,
                 planName,
+                amountTotal: session.amount_total != null ? Number((session.amount_total / 100).toFixed(2)) : null,
                 paymentStatus: session.payment_status,
                 message: 'Pagamento confirmado e plano ativado com sucesso!'
             })
