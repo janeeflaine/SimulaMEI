@@ -1,5 +1,6 @@
 const { db } = require('../db')
 const { getMeiLimits } = require('../utils/meiLimits')
+const { nextDasDueInfo, daysBetween } = require('../utils/dasDueDate')
 
 /**
  * Alertas do MEI: limite de faturamento, vencimento do DAS e declaração anual.
@@ -30,9 +31,6 @@ const todayBR = (now = new Date()) => {
     const [year, month, day] = now.toLocaleDateString('sv-SE', { timeZone: TZ }).split('-').map(Number)
     return { year, month, day }
 }
-
-// Dias entre duas datas de calendário (sem hora)
-const daysBetween = (a, b) => Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86400000)
 
 const parseConfig = (raw) => {
     if (raw && typeof raw === 'object') return raw
@@ -142,17 +140,10 @@ async function revenueStatus(userId, year) {
     }
 }
 
-/** Próximo DAS (dia 20) a partir de hoje. */
+/** Próximo DAS (dia 20, ou próximo dia útil) a partir de hoje. */
 function dasStatus(today) {
-    let { year, month } = today
-    if (today.day > 20) {
-        month += 1
-        if (month > 12) { month = 1; year += 1 }
-    }
-    const due = { year, month, day: 20 }
-    // O DAS que vence no dia 20 é o do mês anterior
-    const ref = month === 1 ? 12 : month - 1
-    return { dueDate: `${year}-${pad(month)}-20`, daysLeft: daysBetween(today, due), referenceMonth: MONTHS[ref - 1] }
+    const { dueDate, daysLeft, referenceMonth } = nextDasDueInfo(today)
+    return { dueDate, daysLeft, referenceMonth }
 }
 
 /** Declaração anual (DASN-SIMEI): prazo em 31 de maio, aviso em abril e maio. */

@@ -138,10 +138,12 @@ describe('Situação e datas', () => {
     })
 
     test.each([
-        [{ year: 2026, month: 11, day: 14 }, '2026-11-20', 6, 'outubro'],
-        [{ year: 2026, month: 11, day: 20 }, '2026-11-20', 0, 'outubro'],
-        [{ year: 2026, month: 11, day: 21 }, '2026-12-20', 29, 'novembro'],
-        [{ year: 2026, month: 12, day: 25 }, '2027-01-20', 26, 'dezembro']
+        [{ year: 2026, month: 6, day: 15 }, '2026-06-22', 7, 'maio'],       // 20/06 sábado → segunda 22/06
+        [{ year: 2026, month: 11, day: 14 }, '2026-11-23', 9, 'outubro'],   // 20/11 Consciência Negra + FDS → segunda 23/11
+        [{ year: 2026, month: 11, day: 23 }, '2026-11-23', 0, 'outubro'],   // próprio dia prorrogado ainda vence hoje
+        [{ year: 2026, month: 12, day: 2 }, '2026-12-21', 19, 'novembro'],  // 20/12 domingo → segunda 21/12
+        [{ year: 2026, month: 12, day: 21 }, '2026-12-21', 0, 'novembro'],  // segunda 21/12 vence hoje (não pula p/ jan)
+        [{ year: 2026, month: 12, day: 22 }, '2027-01-20', 29, 'dezembro'], // após vencimento efetivo → próximo mês
     ])('DAS a partir de %o vence %s (faltam %i dias, DAS de %s)', (today, due, days, ref) => {
         expect(checker.dasStatus(today)).toEqual({ dueDate: due, daysLeft: days, referenceMonth: ref })
     })

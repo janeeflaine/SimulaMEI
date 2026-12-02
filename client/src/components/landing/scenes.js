@@ -2,6 +2,8 @@
 // assistente do WhatsApp manda de verdade (server/utils/whatsappBot.js), um pouco
 // encurtadas. Nomes de carteiras e valores são inventados.
 
+import { nextDasDueInfo } from '../../utils/dasDueDate'
+
 const TZ = 'America/Sao_Paulo'
 
 export const todayBR = () => {
@@ -17,10 +19,10 @@ export const monthName = (date) => MONTHS[date.getMonth()]
 
 export const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-/** Próximo dia 20 (vencimento do DAS) a partir de hoje */
+/** Próximo vencimento do DAS (dia 20, ou próximo dia útil) a partir de hoje */
 function nextDasDue(today) {
-    const due = new Date(today.getFullYear(), today.getMonth(), 20)
-    return today.getDate() <= 20 ? due : new Date(today.getFullYear(), today.getMonth() + 1, 20)
+    const { due } = nextDasDueInfo({ year: today.getFullYear(), month: today.getMonth() + 1, day: today.getDate() })
+    return new Date(due.year, due.month - 1, due.day)
 }
 
 /**

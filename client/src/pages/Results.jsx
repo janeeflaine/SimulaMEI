@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, UserRound } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { nextDasDueInfo } from '../utils/dasDueDate'
 import './Results.css'
 
 const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -9,15 +10,12 @@ const reais = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency
 const pct = (v) => `${(Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 const thousand = (v) => `R$ ${(Number(v) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
 const ACTIVITY = { comercio: 'Comércio', servico: 'Serviço', ambos: 'Comércio e serviço' }
-const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 
-// Próximo DAS: vence no dia 20 do mês seguinte ao do faturamento (dia de hoje em Brasília)
+// Próximo DAS: vence no dia 20 (ou próximo dia útil) do mês seguinte ao do faturamento
 function nextDas(now = new Date()) {
-    const [y, m, d] = now.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).split('-').map(Number)
-    let year = y, month = m // mês do vencimento (1-12)
-    if (d > 20) { month += 1; if (month > 12) { month = 1; year += 1 } }
-    const ref = month === 1 ? 12 : month - 1
-    return { date: `20/${String(month).padStart(2, '0')}/${year}`, ref: MONTHS[ref - 1] }
+    const [year, month, day] = now.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).split('-').map(Number)
+    const { dateBR, referenceMonth } = nextDasDueInfo({ year, month, day })
+    return { date: dateBR, ref: referenceMonth }
 }
 
 export default function Results() {

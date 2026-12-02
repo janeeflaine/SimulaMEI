@@ -23,7 +23,7 @@ const DAYS_OPTIONS = [1, 2, 3, 5, 7, 10, 15].map(n => ({ value: String(n), label
 
 const ALERT_INFO = {
     REVENUE_LIMIT: { icon: TrendingUp, title: 'Limite de faturamento do MEI', text: 'Avisa quando o que o MEI recebeu no ano chega perto do limite anual.' },
-    DAS_EXPIRY: { icon: Receipt, title: 'Vencimento do DAS', text: 'Lembra de pagar o DAS, que vence todo dia 20.' },
+    DAS_EXPIRY: { icon: Receipt, title: 'Vencimento do DAS', text: 'Lembra de pagar o DAS (dia 20, ou próximo dia útil).' },
     ANNUAL_DECLARATION: { icon: FileText, title: 'Declaração anual (DASN-SIMEI)', text: 'Lembra de entregar a declaração do ano anterior, em abril e maio.' }
 }
 const ORDER = ['REVENUE_LIMIT', 'DAS_EXPIRY', 'ANNUAL_DECLARATION']
