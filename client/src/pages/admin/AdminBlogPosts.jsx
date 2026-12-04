@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify'
 import {
     Plus, Pencil, Trash2, ExternalLink, ArrowLeft, Save, AlertTriangle, ImagePlus, X,
     Heading2, Heading3, Bold, Italic, List, ListOrdered, Link2, Quote, Table, Lightbulb, Eye, PenLine,
-    FileText, Star, Search, Loader2,
+    FileText, Star, Search, Loader2, ListCollapse,
 } from 'lucide-react'
 import Select from '../../components/ui/Select'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
@@ -208,6 +208,7 @@ const TOOLS = [
     { id: 'link', icon: Link2, label: 'Link' },
     { id: 'callout', icon: Lightbulb, label: 'Quadro "Na prática"', wrap: ['<div class="blg-callout"><p><strong>Na prática:</strong> ', '</p></div>'], block: true, sample: 'o que a pessoa deve fazer.' },
     { id: 'quote', icon: Quote, label: 'Citação', wrap: ['<blockquote><p>', '</p></blockquote>'], block: true, sample: 'Trecho citado.' },
+    { id: 'faq', icon: ListCollapse, label: 'Pergunta que abre e fecha (perguntas frequentes)', wrap: ['<details>\n  <summary>', '</summary>\n  <p>Resposta.</p>\n</details>'], block: true, sample: 'Pergunta?' },
     { id: 'table', icon: Table, label: 'Tabela', wrap: ['<table>\n  <thead><tr><th>Coluna</th><th>Valor</th></tr></thead>\n  <tbody>\n    <tr><td>', '</td><td>R$ 0,00</td></tr>\n  </tbody>\n</table>'], block: true, sample: 'Linha' },
     { id: 'img', icon: ImagePlus, label: 'Imagem' },
 ]

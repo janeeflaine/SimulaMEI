@@ -12,13 +12,21 @@ import { SITE, categoryOf, coverOf, dateBR, getJson, setPageMeta } from '../../c
 import './Blog.css'
 
 // O texto vem do servidor já limpo; o DOMPurify aqui é a segunda trava.
-// Divide o corpo depois do 2º parágrafo para o anúncio "dentro do artigo".
+// Divide o corpo depois do 2º parágrafo solto para o anúncio "dentro do artigo"
+// (parágrafo dentro de quadro, lista, tabela ou pergunta que abre e fecha não conta).
+const SPLIT_RE = /<(\/?)(div|details|blockquote|table|ul|ol|figure)\b[^>]*>|<\/p>/gi
 function splitBody(html) {
     const clean = DOMPurify.sanitize(html, { ADD_ATTR: ['target'] })
+    let depth = 0
     let n = 0
-    const marked = clean.replace(/<\/p>/g, (m) => (++n === 2 ? '</p><!--AD-->' : m))
-    const [a, b = ''] = marked.split('<!--AD-->')
-    return [a, b]
+    for (const m of clean.matchAll(SPLIT_RE)) {
+        if (m[2]) { depth = Math.max(0, depth + (m[1] ? -1 : 1)); continue }
+        if (depth === 0 && ++n === 2) {
+            const at = m.index + m[0].length
+            return [clean.slice(0, at), clean.slice(at)]
+        }
+    }
+    return [clean, '']
 }
 
 function WhatsAppIcon() {

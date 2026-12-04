@@ -78,6 +78,7 @@ const ALLOWED_TAGS = new Set([
     'a', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr', 'code', 'pre',
     'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
     'figure', 'figcaption', 'img', 'div',
+    'details', 'summary', // pergunta que abre e fecha (acordeão)
 ])
 const RENAME = { b: 'strong', i: 'em', h1: 'h2' }
 const VOID_TAGS = new Set(['br', 'hr', 'img'])

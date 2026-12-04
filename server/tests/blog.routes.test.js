@@ -62,6 +62,12 @@ describe('texto do artigo', () => {
         expect(r.html).toContain('src="/api/blog/images/0123456789abcdef01234567"')
         expect(r.html).not.toMatch(/inseguro|passwd/)
     })
+
+    test('pergunta que abre e fecha (<details>) fica, sem atributos nem eventos', async () => {
+        const r = await blog.cleanArticleHtml('<details open ontoggle="alert(1)" class="x"><summary onclick="a()" style="color:red">Preciso pedir?</summary><p>Não.</p></details>')
+        expect(r.html).toBe('<details><summary>Preciso pedir?</summary><p>Não.</p></details>')
+        expect(r.toc).toEqual([])
+    })
 })
 
 describe('texto do artigo: ataques conhecidos', () => {

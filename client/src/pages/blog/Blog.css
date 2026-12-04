@@ -123,6 +123,18 @@
 .blg-prose thead th { background: var(--blg-paper); font-size: 0.875rem; color: var(--blg-muted); }
 .blg-prose .blg-callout { margin: 0 0 1.4em; padding: 18px 20px; border-radius: 14px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #064e3b; }
 .blg-prose .blg-callout p:last-child { margin-bottom: 0; }
+/* Pergunta que abre e fecha (<details><summary>) */
+.blg-prose details { margin: 0 0 10px; border: 1px solid var(--blg-line); border-radius: 14px; background: #fff; }
+.blg-prose details[open] { background: var(--blg-paper); }
+.blg-prose details + :not(details) { margin-top: 1.4em; }
+.blg-prose summary { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; padding: 12px 18px; font-weight: 700; line-height: 1.4; color: var(--blg-text); cursor: pointer; list-style: none; border-radius: 14px; }
+.blg-prose summary::-webkit-details-marker { display: none; }
+.blg-prose summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: -4px 2px 0 0; border-right: 2px solid var(--blg-green); border-bottom: 2px solid var(--blg-green); transform: rotate(45deg); transition: transform 0.2s ease; }
+.blg-prose details[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.blg-prose summary:focus-visible { outline: 3px solid var(--blg-green); outline-offset: 2px; }
+.blg-prose details > :not(summary) { margin-left: 18px; margin-right: 18px; }
+.blg-prose details > :last-child { margin-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) { .blg-prose summary::after { transition: none; } }
 
 .blg-sources { margin: 36px 0 0; padding: 20px; border-radius: 14px; border: 1px solid var(--blg-line); }
 .blg .blg-sources h2 { margin: 0 0 10px; font-size: 1.0625rem; font-weight: 700; }
