@@ -19,6 +19,7 @@ const invoiceRoutes = require('./routes/invoice.routes')
 const stripeRoutes = require('./routes/stripe.routes')
 const whatsappRoutes = require('./routes/whatsapp.routes')
 const emailRoutes = require('./routes/email.routes')
+const blogRoutes = require('./routes/blog.routes')
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -43,7 +44,17 @@ app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ limit: '10mb', extended: true }))
 app.use(requestContext) // Extract IP, User-Agent, Device-Fingerprint for all routes
 
+// Blog: página de cada artigo pronta para o Google e o WhatsApp, feed, sitemap e ads.txt
+// (na Vercel estes endereços vêm pelo vercel.json para o api/index.js)
+app.get('/ads.txt', blogRoutes.adsTxtHandler)
+app.get('/blog-sitemap.xml', blogRoutes.sitemapHandler)
+app.get('/blog', blogRoutes.pageHandler)
+app.get('/blog/feed.xml', blogRoutes.feedHandler)
+app.get('/blog/:slug', blogRoutes.pageHandler)
+
 // Routes
+app.use('/api/blog', blogRoutes.router)
+app.use('/api/admin/blog', blogRoutes.admin)
 app.use('/api/settings', settingsRoutes)
 app.use('/api/auth', authRoutes)
 app.use('/api/simulate', simulationRoutes)

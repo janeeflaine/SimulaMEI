@@ -2,7 +2,7 @@ import { Component, Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
     LayoutDashboard, Users, Gem, Calculator, Gauge, ToggleRight, Settings,
-    BarChart3, ShieldCheck, LogOut, ExternalLink, Menu, X, AlertTriangle, RotateCw
+    BarChart3, ShieldCheck, LogOut, ExternalLink, Menu, X, AlertTriangle, RotateCw, Newspaper
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import BrandMark from '../components/ui/BrandMark'
@@ -32,6 +32,12 @@ const MENU = [
         items: [
             { path: '/admin/regras', icon: Calculator, label: 'Regras de cálculo' },
             { path: '/admin/limites', icon: Gauge, label: 'Limites MEI' },
+        ],
+    },
+    {
+        group: 'Conteúdo',
+        items: [
+            { path: '/admin/blog', icon: Newspaper, label: 'Blog e anúncios' },
         ],
     },
     {

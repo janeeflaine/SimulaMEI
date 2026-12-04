@@ -1,6 +1,7 @@
 import {
     UserPlus, UserCheck, KeyRound, Timer, Lock, LockOpen, ShieldAlert, MonitorSmartphone, Mail,
-    UserX, AlertTriangle, Gem, Calculator, Gauge, Settings, MessageCircle, UserCog, FileText
+    UserX, AlertTriangle, Gem, Calculator, Gauge, Settings, MessageCircle, UserCog, FileText,
+    Newspaper, Trash2, Megaphone, ImagePlus, TrendingUp
 } from 'lucide-react'
 
 // Eventos dos registros de auditoria, em português (Painel e Logs de auditoria).
@@ -39,6 +40,13 @@ export const EVENTS = {
     RULES_UPDATED: { group: 'rules', label: 'Regras de cálculo alteradas', icon: Calculator, text: 'alterou as regras de cálculo' },
     LIMITS_UPDATED: { group: 'rules', label: 'Limites do MEI alterados', icon: Gauge, text: 'alterou os limites do MEI' },
 
+    BLOG_POST_CREATED: { group: 'content', label: 'Artigo criado', icon: Newspaper, text: 'criou um artigo do blog' },
+    BLOG_POST_UPDATED: { group: 'content', label: 'Artigo alterado', icon: Newspaper, text: 'alterou um artigo do blog' },
+    BLOG_POST_DELETED: { group: 'content', label: 'Artigo excluído', icon: Trash2, text: 'excluiu um artigo do blog' },
+    BLOG_IMAGE_UPLOADED: { group: 'content', label: 'Imagem do blog enviada', icon: ImagePlus, text: 'enviou uma imagem para o blog' },
+    BLOG_ADS_UPDATED: { group: 'content', label: 'Espaço de anúncio alterado', icon: Megaphone, text: 'alterou um espaço de anúncio do blog' },
+    BLOG_POPULAR_UPDATED: { group: 'content', label: 'Período dos mais lidos', icon: TrendingUp, text: 'mudou o período dos mais lidos do blog' },
+
     SETTINGS_UPDATED: { group: 'system', label: 'Configuração alterada', icon: Settings, text: 'alterou uma configuração' },
     WHATSAPP_REMINDERS_RUN: { group: 'system', label: 'Lembretes do WhatsApp', icon: MessageCircle, text: 'enviou os lembretes do WhatsApp' },
 }
@@ -47,6 +55,7 @@ export const EVENT_GROUPS = [
     { key: 'access', name: 'Entrar e senha' },
     { key: 'accounts', name: 'Contas' },
     { key: 'rules', name: 'Planos e regras' },
+    { key: 'content', name: 'Blog' },
     { key: 'system', name: 'Sistema' },
 ]
 

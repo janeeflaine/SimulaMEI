@@ -5,7 +5,7 @@
     "outputDirectory": "client/dist",
     "functions": {
         "api/index.js": {
-            "includeFiles": "server/**",
+            "includeFiles": "{server/**,client/dist/index.html}",
             "maxDuration": 30
         }
     },
@@ -21,17 +21,91 @@
             "destination": "/api/index.js"
         },
         {
+            "source": "/ads.txt",
+            "destination": "/api/index.js"
+        },
+        {
+            "source": "/blog-sitemap.xml",
+            "destination": "/api/index.js"
+        },
+        {
+            "source": "/blog",
+            "destination": "/api/index.js"
+        },
+        {
+            "source": "/blog/:slug",
+            "destination": "/api/index.js"
+        },
+        {
             "source": "/((?!.*\\.[A-Za-z0-9]+$).*)",
             "destination": "/index.html"
         }
     ],
     "headers": [
         {
-            "source": "/((?!api/).*)",
+            "source": "/((?!api/|blog$|blog/).*)",
             "headers": [
                 {
                     "key": "Content-Security-Policy",
                     "value": "default-src 'self'; script-src 'self' https://connect.facebook.net https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.facebook.com https://connect.facebook.net https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+                },
+                {
+                    "key": "Strict-Transport-Security",
+                    "value": "max-age=63072000"
+                },
+                {
+                    "key": "X-Content-Type-Options",
+                    "value": "nosniff"
+                },
+                {
+                    "key": "X-Frame-Options",
+                    "value": "DENY"
+                },
+                {
+                    "key": "Referrer-Policy",
+                    "value": "strict-origin-when-cross-origin"
+                },
+                {
+                    "key": "Permissions-Policy",
+                    "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                }
+            ]
+        },
+        {
+            "source": "/blog",
+            "headers": [
+                {
+                    "key": "Content-Security-Policy",
+                    "value": "default-src 'self'; script-src 'self' https://connect.facebook.net https://www.googletagmanager.com https://*.googlesyndication.com https://*.googletagservices.com https://*.googleadservices.com https://*.doubleclick.net https://*.google.com https://*.gstatic.com https://*.adtrafficquality.google; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.facebook.com https://connect.facebook.net https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google; frame-src https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+                },
+                {
+                    "key": "Strict-Transport-Security",
+                    "value": "max-age=63072000"
+                },
+                {
+                    "key": "X-Content-Type-Options",
+                    "value": "nosniff"
+                },
+                {
+                    "key": "X-Frame-Options",
+                    "value": "DENY"
+                },
+                {
+                    "key": "Referrer-Policy",
+                    "value": "strict-origin-when-cross-origin"
+                },
+                {
+                    "key": "Permissions-Policy",
+                    "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                }
+            ]
+        },
+        {
+            "source": "/blog/(.*)",
+            "headers": [
+                {
+                    "key": "Content-Security-Policy",
+                    "value": "default-src 'self'; script-src 'self' https://connect.facebook.net https://www.googletagmanager.com https://*.googlesyndication.com https://*.googletagservices.com https://*.googleadservices.com https://*.doubleclick.net https://*.google.com https://*.gstatic.com https://*.adtrafficquality.google; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.facebook.com https://connect.facebook.net https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google; frame-src https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
                 },
                 {
                     "key": "Strict-Transport-Security",

@@ -150,7 +150,7 @@ export default function CookieConsent() {
                             <div className="ckc__pref-info">
                                 <span className="ckc__pref-name">Publicidade e medição (Meta e Google)</span>
                                 <span className="ckc__pref-desc">
-                                    Permitem medir campanhas no Facebook, Instagram e Google sem enviar dados pessoais como nome ou e-mail.
+                                    Permitem medir campanhas no Facebook, Instagram e Google sem enviar dados pessoais como nome ou e-mail, e anúncios personalizados no blog. Sem este aceite, o blog mostra só anúncios não personalizados.
                                 </span>
                             </div>
                             <input

@@ -11,3 +11,4 @@ Disallow: /comparativo
 Disallow: /redefinir-senha
 
 Sitemap: https://www.eusempremei.com.br/sitemap.xml
+Sitemap: https://www.eusempremei.com.br/blog-sitemap.xml

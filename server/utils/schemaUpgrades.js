@@ -110,6 +110,55 @@ const statementCardItems = async (q) => {
     await require('./cardInvoiceLink').linkMissingStatementPurchases(q)
 }
 
+// Blog (/blog): artigos, imagens enviadas pelo admin e leituras por dia (sem dado pessoal:
+// só o artigo, o dia e quantas leituras). As configurações dos anúncios e do "Mais lidos"
+// ficam em system_settings (blog_ads e blog_popular_period).
+const blogTables = async (q) => {
+    await q(`CREATE TABLE IF NOT EXISTS blog_posts (
+        id SERIAL PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        old_slugs TEXT[] NOT NULL DEFAULT '{}',
+        title TEXT NOT NULL,
+        seo_title TEXT,
+        seo_description TEXT,
+        lead TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL,
+        cover_url TEXT,
+        cover_alt TEXT,
+        content_html TEXT NOT NULL DEFAULT '',
+        toc JSONB NOT NULL DEFAULT '[]',
+        sources JSONB NOT NULL DEFAULT '[]',
+        author TEXT,
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+        featured BOOLEAN NOT NULL DEFAULT FALSE,
+        read_minutes INTEGER NOT NULL DEFAULT 1,
+        published_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+    )`)
+    await q('CREATE INDEX IF NOT EXISTS idx_blog_posts_public ON blog_posts (status, published_at DESC)')
+    await q('CREATE INDEX IF NOT EXISTS idx_blog_posts_old_slugs ON blog_posts USING GIN (old_slugs)')
+    await q(`CREATE TABLE IF NOT EXISTS blog_images (
+        id TEXT PRIMARY KEY,
+        mime TEXT NOT NULL,
+        data BYTEA NOT NULL,
+        bytes INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+    )`)
+    await q(`CREATE TABLE IF NOT EXISTS blog_post_views (
+        post_id INTEGER NOT NULL REFERENCES blog_posts(id) ON DELETE CASCADE,
+        day DATE NOT NULL,
+        views INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (post_id, day)
+    )`)
+    // Supabase: tabelas só para o servidor, como as outras (sem efeito fora do Supabase)
+    for (const t of ['blog_posts', 'blog_images', 'blog_post_views']) {
+        try { await q(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`) } catch (_) { /* sem permissão: segue */ }
+    }
+}
+
 const UPGRADES = [
     { table: 'user_alerts', column: 'lastSentKey', run: alertSentKey },
     { table: 'finance_transactions', column: 'transferId', run: transferLinks },
@@ -119,6 +168,8 @@ const UPGRADES = [
     { table: 'trial_claims', column: 'email_hash', run: trialClaims },
     { table: 'whatsapp_links', column: 'chatContextExpiresAt', run: whatsappChatContext },
     { table: 'invoice_items', column: 'origin', run: statementCardItems },
+    // A tabela das leituras é criada por último: é a marca de que as três do blog existem
+    { table: 'blog_post_views', column: 'views', run: blogTables },
     // Por último: a tabela é a marca de que as colunas de users também foram criadas
     { table: 'trial_device_claims', column: 'device_hash', run: trialVerification }
 ]
@@ -140,4 +191,4 @@ async function applyMissing(q) {
     return ran
 }
 
-module.exports = { alertSentKey, transferLinks, meiLimitYear, rulesMinimumWage, authAttempts, trialClaims, trialVerification, whatsappChatContext, statementCardItems, applyMissing, UPGRADES }
+module.exports = { alertSentKey, transferLinks, meiLimitYear, rulesMinimumWage, authAttempts, trialClaims, trialVerification, whatsappChatContext, statementCardItems, blogTables, applyMissing, UPGRADES }

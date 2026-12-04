@@ -1,0 +1,276 @@
+/**
+ * Blog: limpeza do texto dos artigos, sumário, conferência dos dados e dos anúncios.
+ *
+ * O texto do artigo (HTML) vem do editor do admin. Ele é limpo aqui, no servidor, antes
+ * de gravar: só ficam as marcas de texto da lista abaixo (sem script, estilo, iframe,
+ * eventos como onclick, nem links javascript:). O site limpa de novo com o DOMPurify.
+ */
+// O sanitize-html usa um leitor de HTML só em módulo ES: o Node 24 (Vercel) carrega pelo
+// require normal; o Jest não, e nos testes ele vem pelo require do próprio Node.
+let sanitizeHtml
+try {
+    sanitizeHtml = require('sanitize-html')
+} catch (err) {
+    if (err?.name !== 'SyntaxError' && err?.code !== 'ERR_REQUIRE_ESM') throw err
+    sanitizeHtml = process.getBuiltinModule('module').createRequire(__filename)('sanitize-html')
+}
+
+const CATEGORIES = ['impostos', 'limite', 'dinheiro', 'novidades']
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const IMAGE_PATH_RE = /^\/api\/blog\/images\/[a-f0-9]{24}$/
+const MAX_HTML = 200000
+
+// Endereço de imagem aceito: do próprio site (imagem enviada pelo admin) ou https
+function isSafeImageUrl(url) {
+    if (typeof url !== 'string' || url.length > 500) return false
+    if (IMAGE_PATH_RE.test(url)) return true
+    try {
+        const u = new URL(url)
+        return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password
+    } catch {
+        return false
+    }
+}
+
+// Link aceito: https, http, e-mail, telefone, âncora (#) ou caminho do site (/...)
+function isSafeHref(href) {
+    if (typeof href !== 'string' || href.length > 1000) return false
+    if (/^#[A-Za-z0-9_-]{1,80}$/.test(href)) return true
+    if (href.startsWith('/') && !href.startsWith('//') && !/[\\\s]/.test(href)) return true
+    try {
+        const u = new URL(href)
+        return ['https:', 'http:', 'mailto:', 'tel:'].includes(u.protocol)
+    } catch {
+        return false
+    }
+}
+
+const isExternal = (href) => /^(https?:)?\/\//i.test(href)
+
+// Texto do título vira o id usado no sumário ("Quanto custa pagar atrasado" → "quanto-custa-pagar-atrasado")
+function slugify(text, max = 80) {
+    return String(text || '')
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/&[a-z]+;/g, ' ')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, max)
+        .replace(/-+$/g, '')
+}
+
+const decodeEntities = (s) => String(s)
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
+
+const plainText = (html) => decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+
+/**
+ * Limpa o HTML do artigo e monta o sumário pelos títulos <h2> (cada um ganha um id).
+ * Devolve { html, toc: [{ id, text }], words, readMinutes }.
+ */
+function cleanArticleHtml(raw) {
+    const used = new Set()
+    const toc = []
+    const html = sanitizeHtml(String(raw || ''), {
+        allowedTags: [
+            'p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'sup', 'sub', 'small',
+            'a', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr', 'code', 'pre',
+            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+            'figure', 'figcaption', 'img', 'div',
+        ],
+        allowedAttributes: {
+            a: ['href', 'title', 'target', 'rel'],
+            img: ['src', 'alt', 'width', 'height', 'loading'],
+            th: ['colspan', 'rowspan', 'scope'],
+            td: ['colspan', 'rowspan'],
+            div: ['class'],
+            p: ['class'],
+            ol: ['start'],
+        },
+        allowedClasses: { div: ['blg-callout'], p: ['blg-callout'] },
+        allowedSchemes: ['https', 'http', 'mailto', 'tel'],
+        allowedSchemesByTag: { img: ['https'] },
+        allowProtocolRelative: false,
+        disallowedTagsMode: 'discard',
+        // Conteúdo de script/style/iframe não vira texto solto
+        nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math', 'template'],
+        transformTags: {
+            b: 'strong',
+            i: 'em',
+            h1: 'h2',
+            a: (tag, attribs) => {
+                const href = (attribs.href || '').trim()
+                if (!isSafeHref(href)) return { tagName: 'a', attribs: {} }
+                const out = { href }
+                if (attribs.title) out.title = String(attribs.title).slice(0, 200)
+                // Link para fora abre em outra aba e não passa a página de origem
+                if (isExternal(href) || attribs.target === '_blank') {
+                    out.target = '_blank'
+                    out.rel = 'noopener noreferrer'
+                }
+                return { tagName: 'a', attribs: out }
+            },
+            img: (tag, attribs) => {
+                const src = (attribs.src || '').trim()
+                if (!isSafeImageUrl(src)) return { tagName: 'img', attribs: {} }
+                const out = { src, alt: String(attribs.alt || '').slice(0, 200), loading: 'lazy' }
+                for (const k of ['width', 'height']) {
+                    const n = Number(attribs[k])
+                    if (Number.isInteger(n) && n > 0 && n <= 4000) out[k] = String(n)
+                }
+                return { tagName: 'img', attribs: out }
+            },
+        },
+        exclusiveFilter: (frame) => (frame.tag === 'img' && !frame.attribs.src) || (frame.tag === 'a' && !frame.attribs.href && !frame.text.trim()),
+    })
+
+    // Sumário: ids estáveis a partir do texto de cada <h2> (repetidos ganham -2, -3...)
+    const withIds = html.replace(/<(h2|h3)>([\s\S]*?)<\/\1>/g, (m, tag, inner) => {
+        const text = plainText(inner).slice(0, 160)
+        let id = slugify(text, 60) || 'secao'
+        let n = 2
+        while (used.has(id)) id = `${slugify(text, 56) || 'secao'}-${n++}`
+        used.add(id)
+        if (tag === 'h2' && text) toc.push({ id, text })
+        return `<${tag} id="${id}">${inner}</${tag}>`
+    })
+
+    const words = plainText(withIds).split(' ').filter(Boolean).length
+    return { html: withIds, toc: toc.slice(0, 40), words, readMinutes: Math.max(1, Math.round(words / 200)) }
+}
+
+const cleanLine = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim() : v)
+
+/**
+ * Confere os dados de um artigo vindos do admin. Devolve { error } ou { data }.
+ * Campos: title, slug, category, lead, seoTitle, seoDescription, coverUrl, coverAlt,
+ * html, sources [{ title, url }], author, status (draft|published), publishedAt, featured.
+ */
+function postDataOf(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Dados do artigo inválidos.' }
+    const str = (k) => (body[k] == null ? '' : body[k])
+    for (const k of ['title', 'slug', 'category', 'lead', 'seoTitle', 'seoDescription', 'coverUrl', 'coverAlt', 'html', 'author', 'status', 'publishedAt']) {
+        if (body[k] != null && typeof body[k] !== 'string') return { error: `O campo ${k} precisa ser texto.` }
+    }
+
+    const title = cleanLine(str('title'))
+    if (title.length < 5 || title.length > 140) return { error: 'O título precisa ter de 5 a 140 letras.' }
+
+    const slug = String(str('slug')).trim().toLowerCase() || slugify(title)
+    if (!SLUG_RE.test(slug) || slug.length < 3 || slug.length > 80) return { error: 'O endereço precisa ter de 3 a 80 letras minúsculas, números e hífens (ex.: limite-do-mei-2027).' }
+
+    const category = String(str('category'))
+    if (!CATEGORIES.includes(category)) return { error: 'Escolha a categoria do artigo.' }
+
+    const lead = cleanLine(str('lead'))
+    if (lead.length > 320) return { error: 'O resumo pode ter até 320 letras.' }
+    const seoTitle = cleanLine(str('seoTitle'))
+    if (seoTitle.length > 70) return { error: 'O título para o Google pode ter até 70 letras.' }
+    const seoDescription = cleanLine(str('seoDescription'))
+    if (seoDescription.length > 170) return { error: 'A descrição para o Google pode ter até 170 letras.' }
+
+    const coverUrl = String(str('coverUrl')).trim()
+    if (coverUrl && !isSafeImageUrl(coverUrl)) return { error: 'A capa precisa ser uma imagem enviada aqui ou um endereço https.' }
+    const coverAlt = cleanLine(str('coverAlt'))
+    if (coverAlt.length > 160) return { error: 'A descrição da capa pode ter até 160 letras.' }
+
+    const rawHtml = String(str('html'))
+    if (rawHtml.length > MAX_HTML) return { error: 'O texto do artigo está grande demais.' }
+    const article = cleanArticleHtml(rawHtml)
+
+    let sources = body.sources == null ? [] : body.sources
+    if (!Array.isArray(sources) || sources.length > 20) return { error: 'Coloque até 20 fontes.' }
+    const seen = new Set()
+    const cleanSources = []
+    for (const s of sources) {
+        if (!s || typeof s !== 'object' || typeof s.title !== 'string' || typeof s.url !== 'string') return { error: 'Cada fonte precisa de nome e endereço.' }
+        const t = cleanLine(s.title)
+        const u = s.url.trim()
+        if (!t && !u) continue
+        if (t.length < 2 || t.length > 200) return { error: 'O nome de cada fonte precisa ter de 2 a 200 letras.' }
+        let ok = false
+        try { ok = ['https:', 'http:'].includes(new URL(u).protocol) && u.length <= 500 } catch { ok = false }
+        if (!ok) return { error: `O endereço da fonte "${t.slice(0, 40)}" precisa começar com https://.` }
+        if (seen.has(u)) continue
+        seen.add(u)
+        cleanSources.push({ title: t, url: u })
+    }
+
+    const author = cleanLine(str('author'))
+    if (author.length > 80) return { error: 'O nome do autor pode ter até 80 letras.' }
+
+    const status = str('status') || 'draft'
+    if (!['draft', 'published'].includes(status)) return { error: 'Situação do artigo inválida.' }
+
+    let publishedAt = null
+    if (str('publishedAt')) {
+        const raw = str('publishedAt')
+        const d = new Date(raw)
+        const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
+        const dayExists = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDate() === +m[3]
+        if (!dayExists || Number.isNaN(d.getTime()) || d.getUTCFullYear() < 2020 || d.getUTCFullYear() > 2100) return { error: 'Data de publicação inválida.' }
+        publishedAt = d.toISOString()
+    }
+    if (status === 'published') {
+        if (lead.length < 20) return { error: 'Para publicar, escreva um resumo de pelo menos 20 letras.' }
+        if (article.words < 50) return { error: 'Para publicar, o texto do artigo precisa ter pelo menos 50 palavras.' }
+    }
+    if (body.featured != null && typeof body.featured !== 'boolean') return { error: 'Destaque inválido.' }
+
+    return {
+        data: {
+            title, slug, category, lead, seoTitle, seoDescription, coverUrl, coverAlt,
+            html: article.html, toc: article.toc, readMinutes: article.readMinutes,
+            sources: cleanSources, author: author || null, status, publishedAt, featured: body.featured === true,
+        },
+    }
+}
+
+// ---- Anúncios ----------------------------------------------------------------------
+
+const AD_SLOTS = ['blog-topo', 'lista-entre', 'artigo-meio', 'artigo-fim', 'lateral-1', 'lateral-2']
+const AD_CLIENT_RE = /^ca-pub-\d{16}$/
+const AD_SLOT_RE = /^\d{8,12}$/
+const AD_FORMATS = ['auto', 'fluid', 'rectangle', 'horizontal', 'vertical']
+const AD_LAYOUT_RE = /^[-+a-z0-9,]{1,60}$/i
+
+/**
+ * Confere a configuração de um espaço de anúncio. O código colado do AdSense nunca chega
+ * aqui: o admin manda só os dados do bloco (cliente, número do bloco, formato...).
+ * Devolve { error } ou { slot, client } (client = ID do editor do AdSense, se veio).
+ */
+function adSlotOf(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Dados do anúncio inválidos.' }
+    const type = body.type
+    if (type === 'off') return { slot: { type: 'off' } }
+    if (type === 'adsense') {
+        const client = body.client == null || body.client === '' ? null : body.client
+        if (client !== null && (typeof client !== 'string' || !AD_CLIENT_RE.test(client))) return { error: 'O ID do editor (ca-pub-…) não parece certo.' }
+        if (typeof body.slot !== 'string' || !AD_SLOT_RE.test(body.slot)) return { error: 'Não achei o número do bloco (data-ad-slot).' }
+        const format = body.format == null || body.format === '' ? null : body.format
+        if (format !== null && !AD_FORMATS.includes(format)) return { error: 'Formato do bloco não reconhecido.' }
+        const layout = body.layout == null || body.layout === '' ? null : body.layout
+        if (layout !== null && (typeof layout !== 'string' || !AD_LAYOUT_RE.test(layout))) return { error: 'Layout do bloco não reconhecido.' }
+        if (body.responsive != null && typeof body.responsive !== 'boolean') return { error: 'Opção responsiva inválida.' }
+        return { client, slot: { type: 'adsense', slot: body.slot, format, layout, responsive: body.responsive === true } }
+    }
+    if (type === 'house') {
+        const image = typeof body.image === 'string' ? body.image.trim() : ''
+        const href = typeof body.href === 'string' ? body.href.trim() : ''
+        const alt = cleanLine(typeof body.alt === 'string' ? body.alt : '')
+        if (!isSafeImageUrl(image) && !(image.startsWith('/') && !image.startsWith('//') && /^\/[A-Za-z0-9/_.-]{1,200}$/.test(image))) {
+            return { error: 'A imagem do banner precisa ser um endereço https ou do site (/...).' }
+        }
+        if (!/^https:\/\//i.test(href) && !(href.startsWith('/') && !href.startsWith('//'))) return { error: 'O link do banner precisa começar com https:// ou / (página do site).' }
+        if (!isSafeHref(href)) return { error: 'O link do banner não é válido.' }
+        if (alt.length < 3 || alt.length > 120) return { error: 'Escreva o texto da imagem (3 a 120 letras).' }
+        return { slot: { type: 'house', image, href, alt } }
+    }
+    return { error: 'Escolha o que mostrar no espaço.' }
+}
+
+module.exports = {
+    CATEGORIES, SLUG_RE, AD_SLOTS, AD_CLIENT_RE,
+    cleanArticleHtml, postDataOf, adSlotOf, slugify, plainText, isSafeImageUrl, isSafeHref,
+}

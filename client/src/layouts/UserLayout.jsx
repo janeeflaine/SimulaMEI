@@ -3,7 +3,7 @@ import { Outlet, Link, useLocation } from 'react-router-dom'
 import {
     Home, LayoutDashboard, Wallet, Bell, Gem, Calculator, ChevronDown,
     ReceiptText, CalendarClock, Tags, CreditCard, WalletCards,
-    Building2, Mail, MessageCircle, Phone, Clock, TriangleAlert, ArrowRight
+    Building2, Mail, MessageCircle, Phone, Clock, TriangleAlert, ArrowRight, Newspaper
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import BrandMark from '../components/ui/BrandMark'
@@ -28,6 +28,7 @@ export default function UserLayout() {
     const [isFinanceOpen, setIsFinanceOpen] = useState(false)
     const [avatarUrl, setAvatarUrl] = useState('')
     const lastRefresh = useRef(0)
+    const onBlog = location.pathname === '/blog' || location.pathname.startsWith('/blog/')
     const financeRef = useRef(null)
 
     // Foto do avatar: logo da primeira carteira criada na conta.
@@ -238,6 +239,10 @@ export default function UserLayout() {
                                 </>
                             ) : (
                                 <>
+                                    {/* Entra no blog recarregando a página: lá a política de segurança libera os anúncios */}
+                                    <Link to="/blog" reloadDocument={!onBlog} className={`nav-link ${onBlog ? 'active' : ''}`}>
+                                        <Newspaper size={16} aria-hidden="true" /> Blog
+                                    </Link>
                                     <Link to="/simular" className={`nav-link ${location.pathname === '/simular' ? 'active' : ''}`}>
                                         <Calculator size={16} aria-hidden="true" /> Simular
                                     </Link>
@@ -287,6 +292,7 @@ export default function UserLayout() {
                                 <li><Link to="/">Página Inicial</Link></li>
                                 <li><Link to="/simular">Simulador MEI</Link></li>
                                 <li><Link to="/planos">Planos & Preços</Link></li>
+                                <li><Link to="/blog" reloadDocument={!onBlog}>Blog</Link></li>
                                 {user ? (
                                     <li><Link to="/dashboard">Painel Geral</Link></li>
                                 ) : (

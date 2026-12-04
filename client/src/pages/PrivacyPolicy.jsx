@@ -61,7 +61,7 @@ const SECTIONS = [
                     </li>
                 </ul>
                 <p>
-                    <strong>Armazenamento no navegador:</strong> cookies de anúncios só com o seu aceite (veja Cookies e anúncios, logo abaixo). Fora isso, usamos o armazenamento do seu navegador apenas para manter você conectado (código de sessão e nome, e-mail e plano para mostrar no topo do site), guardar o identificador técnico do aparelho, o plano escolhido antes do cadastro, preferências de avisos, o resultado da última simulação, o motivo de uma saída automática da conta e a sua escolha sobre os cookies de anúncios. Na página de pagamento, o Stripe usa os próprios cookies, conforme a política dele.
+                    <strong>Armazenamento no navegador:</strong> cookies de anúncios personalizados só com o seu aceite (veja Cookies e anúncios, logo abaixo). Fora isso, usamos o armazenamento do seu navegador apenas para manter você conectado (código de sessão e nome, e-mail e plano para mostrar no topo do site), guardar o identificador técnico do aparelho, o plano escolhido antes do cadastro, preferências de avisos, o resultado da última simulação, o motivo de uma saída automática da conta, a sua escolha sobre os cookies de anúncios e, no blog, a marca de que um artigo já foi contado como lido nesta visita. Na página de pagamento, o Stripe usa os próprios cookies, conforme a política dele.
                 </p>
                 <p>
                     <strong>Dados sensíveis:</strong> não pedimos dados sensíveis (como saúde, religião ou opinião política). Evite escrevê-los nas descrições de lançamentos ou nas mensagens.
@@ -88,6 +88,12 @@ const SECTIONS = [
                         <strong>Publicidade e medição (Meta e Google — somente com seu aceite):</strong> anunciamos o {COMPANY.productName} em plataformas como Facebook, Instagram (Meta) e Google. Com o seu aceite explícito, o <strong>Pixel da Meta</strong> e tags de medição do Google podem registrar páginas visitadas, criação de conta, início de teste grátis e assinatura de plano, sem enviar nome, e-mail, telefone ou dados financeiros.
                     </li>
                     <li>
+                        <strong>Anúncios no blog (Google AdSense):</strong> as páginas do blog (endereços que começam com /blog) podem mostrar anúncios do Google AdSense, sempre com o rótulo "Anúncios". Sem o seu aceite dos cookies de publicidade, pedimos ao Google só anúncios não personalizados, que não usam o seu histórico de navegação; mesmo assim, o Google pode usar cookies ou identificadores para limitar a repetição de anúncios, medir resultados e combater fraudes, conforme a política dele. Com o aceite, os anúncios podem ser personalizados pelo Google. Os anúncios nunca aparecem na área da sua conta.
+                    </li>
+                    <li>
+                        <strong>Leituras do blog:</strong> contamos quantas vezes cada artigo foi lido por dia, para mostrar os mais lidos. Não guardamos quem leu: o contador registra só o artigo, o dia e o total.
+                    </li>
+                    <li>
                         <strong>Quem recebe e como mudar de ideia:</strong> quando autorizados, os dados técnicos de navegação são tratados pela Meta Platforms e/ou pela Google LLC conforme as políticas de privacidade de cada plataforma. Você pode alterar ou revogar sua escolha a qualquer momento tocando em <strong>Cookies</strong>, no rodapé do site, ou limpando os dados do navegador.
                     </li>
                 </ul>
@@ -106,13 +112,14 @@ const SECTIONS = [
                     <li><strong>Ler com inteligência artificial as faturas que você envia:</strong> execução de contrato (art. 7º, V), só quando você envia o arquivo.</li>
                     <li><strong>Atendimento pelo WhatsApp e lembretes e alertas por lá:</strong> consentimento (art. 7º, I), dado quando você vincula o número e que pode ser retirado a qualquer momento.</li>
                     <li><strong>Medir os nossos anúncios com o Pixel da Meta:</strong> consentimento (art. 7º, I), dado no aviso de cookies e que pode ser retirado a qualquer momento.</li>
+                    <li><strong>Mostrar anúncios do Google AdSense no blog:</strong> legítimo interesse (art. 7º, IX) para os anúncios não personalizados, que mantêm o blog gratuito, e consentimento (art. 7º, I) para os personalizados, dado no aviso de cookies e que pode ser retirado a qualquer momento.</li>
                     <li><strong>Evitar que o mesmo e-mail ou o mesmo aparelho use o teste grátis mais de uma vez:</strong> legítimo interesse (art. 7º, IX), guardando só códigos irreversíveis do e-mail e do identificador do aparelho.</li>
                     <li><strong>Guardar os registros de acesso:</strong> cumprimento de obrigação legal do Marco Civil da Internet (art. 7º, II).</li>
                     <li><strong>Proteger a conta (limite de tentativas de entrar, conferência de senha vazada, controle de aparelhos e registro de eventos) e evitar fraudes:</strong> legítimo interesse (art. 7º, IX), sempre limitado ao necessário para a sua segurança.</li>
                     <li><strong>Responder ao seu contato e defender direitos em processos:</strong> execução de contrato e exercício regular de direitos (art. 7º, V e VI).</li>
                 </ul>
                 <p className="lgl-note">
-                    <strong>Não comercializamos dados:</strong> o {COMPANY.productName} e seu controlador não vendem, alugam ou cedem dados pessoais para fins de marketing ou publicidade de terceiros, e não enviamos propaganda. A única exceção é o Pixel da Meta, que só funciona se você aceitar os cookies de anúncios.
+                    <strong>Não comercializamos dados:</strong> o {COMPANY.productName} e seu controlador não vendem, alugam ou cedem dados pessoais para fins de marketing ou publicidade de terceiros, e não enviamos propaganda. As exceções são o Pixel da Meta, que só funciona se você aceitar os cookies de anúncios, e os anúncios do Google AdSense no blog, descritos em Cookies e anúncios.
                 </p>
                 <p>
                     <strong>Inteligência artificial:</strong> a IA lê faturas, sugere categorias e entende os pedidos feitos pelo WhatsApp. Ela não decide nada sozinha: nada é gravado na sua conta sem a sua confirmação, e você pode pedir a revisão de qualquer resultado (art. 20 da LGPD).
@@ -134,6 +141,7 @@ const SECTIONS = [
                     <li><strong>Resend:</strong> envio dos e-mails do site, como o link para criar uma senha nova.</li>
                     <li><strong>Meta Platforms (WhatsApp Business):</strong> somente se você ativar o canal WhatsApp, para entregar e receber as mensagens.</li>
                     <li><strong>Meta Platforms (Pixel da Meta):</strong> somente se você aceitar os cookies de anúncios, para medir os nossos anúncios no Facebook e no Instagram.</li>
+                    <li><strong>Google LLC (AdSense):</strong> nas páginas do blog, para mostrar os anúncios, como descrito em Cookies e anúncios.</li>
                     <li><strong>Autoridades públicas:</strong> quando houver requisição legal ou ordem judicial.</li>
                 </ul>
             </>
@@ -327,7 +335,7 @@ const SUMMARY = {
         {
             icon: Ban,
             title: 'Não vendemos seus dados',
-            text: 'Nada é vendido nem alugado. Cookies de anúncios só com o seu aceite.',
+            text: 'Nada é vendido nem alugado. Anúncios personalizados e o Pixel da Meta, só com o seu aceite.',
         },
         {
             icon: FileCheck2,

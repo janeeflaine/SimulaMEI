@@ -39,6 +39,9 @@ const InvoiceUpload = lazyPage(() => import('./pages/Finance/InvoiceUpload'))
 const FinanceCategories = lazyPage(() => import('./pages/Finance/FinanceCategories'))
 const FinancialStatement = lazyPage(() => import('./pages/Finance/FinancialStatement'))
 const AccountManager = lazyPage(() => import('./pages/Finance/AccountManager'))
+// Blog
+const BlogHome = lazyPage(() => import('./pages/blog/BlogHome'))
+const BlogPost = lazyPage(() => import('./pages/blog/BlogPost'))
 
 // Admin Pages
 const AdminLogin = lazyPage(() => import('./pages/admin/AdminLogin'))
@@ -51,6 +54,7 @@ const AdminFeatures = lazyPage(() => import('./pages/admin/AdminFeatures'))
 const AdminReports = lazyPage(() => import('./pages/admin/AdminReports'))
 const AdminSettings = lazyPage(() => import('./pages/admin/AdminSettings'))
 const AdminLogs = lazyPage(() => import('./pages/admin/AdminLogs'))
+const AdminBlog = lazyPage(() => import('./pages/admin/AdminBlog'))
 
 // Layouts
 import UserLayout from './layouts/UserLayout'
@@ -66,6 +70,7 @@ const PRELOAD = [
     ['/cadastro', Register], ['/esqueci-senha', ForgotPassword], ['/redefinir-senha', ResetPassword], ['/confirmar-email', ConfirmEmail],
     ['/politica-de-privacidade', PrivacyPolicy], ['/privacidade', PrivacyPolicy],
     ['/termos-de-servico', TermsOfService], ['/termos', TermsOfService], ['/contato', Contact],
+    ['/blog', BlogHome], ['/blog/:slug', BlogPost],
     ['/exclusao-de-dados', DataDeletion], ['/dashboard', Dashboard], ['/comparativo', Comparison],
     ['/conta', Account], ['/alertas', Alerts], ['/financas/contas', BillsToPay],
     ['/financas/cartoes', CreditCards], ['/financas/cartoes/:id', CardDashboard],
@@ -75,7 +80,7 @@ const PRELOAD = [
     ['/admin', AdminDashboard], ['/admin/usuarios', AdminUsers], ['/admin/regras', AdminRules],
     ['/admin/limites', AdminLimits], ['/admin/planos', AdminPlans],
     ['/admin/funcionalidades', AdminFeatures], ['/admin/relatorios', AdminReports],
-    ['/admin/configuracoes', AdminSettings], ['/admin/logs', AdminLogs],
+    ['/admin/configuracoes', AdminSettings], ['/admin/logs', AdminLogs], ['/admin/blog', AdminBlog],
 ]
 PRELOAD.forEach(([path, Page]) => registerPreload(path, Page))
 
@@ -122,6 +127,8 @@ function App() {
                         <Route path="/termos-de-servico" element={<TermsOfService />} />
                         <Route path="/termos" element={<TermsOfService />} />
                         <Route path="/contato" element={<Contact />} />
+                        <Route path="/blog" element={<BlogHome />} />
+                        <Route path="/blog/:slug" element={<BlogPost />} />
                         <Route path="/exclusao-de-dados" element={<DataDeletion />} />
 
                         {/* Protected User Routes */}
@@ -156,6 +163,7 @@ function App() {
                             <Route path="/admin/relatorios" element={<AdminReports />} />
                             <Route path="/admin/configuracoes" element={<AdminSettings />} />
                             <Route path="/admin/logs" element={<AdminLogs />} />
+                            <Route path="/admin/blog" element={<AdminBlog />} />
                         </Route>
                     </Route>
                 </Routes>

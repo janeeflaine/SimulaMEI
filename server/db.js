@@ -592,7 +592,8 @@ const init = async () => {
         'business_units', 'invoice_uploads', 'credit_cards',
         'finance_categories', 'card_invoices', 'invoice_items',
         'finance_transactions', 'bills_to_pay',
-        'whatsapp_links', 'whatsapp_link_codes', 'whatsapp_events', 'auth_attempts'
+        'whatsapp_links', 'whatsapp_link_codes', 'whatsapp_events', 'auth_attempts',
+        'blog_posts', 'blog_images', 'blog_post_views'
       ]
 
       for (const table of tablesToLock) {
@@ -681,6 +682,13 @@ const seedDefaults = async () => {
       await upgrades.statementCardItems((sql, params) => pool.query(sql, params))
     } catch (cardLinkErr) {
       console.log('Migration note (compras do Extrato na fatura):', cardLinkErr.message)
+    }
+
+    // Blog: artigos, imagens e leituras por dia (utils/schemaUpgrades.js blogTables)
+    try {
+      await upgrades.blogTables((sql, params) => pool.query(sql, params))
+    } catch (blogErr) {
+      console.log('Migration note (blog):', blogErr.message)
     }
 
     // Default System Settings for Trial
