@@ -123,6 +123,9 @@
 .blg-prose thead th { background: var(--blg-paper); font-size: 0.875rem; color: var(--blg-muted); }
 .blg-prose .blg-callout { margin: 0 0 1.4em; padding: 18px 20px; border-radius: 14px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #064e3b; }
 .blg-prose .blg-callout p:last-child { margin-bottom: 0; }
+/* Citação (botão de aspas do editor) */
+.blg-prose blockquote { margin: 0 0 1.4em; padding: 16px 20px; border-left: 4px solid var(--blg-green); border-radius: 0 14px 14px 0; background: var(--blg-paper); color: #1e293b; }
+.blg-prose blockquote p:last-child { margin-bottom: 0; }
 /* Pergunta que abre e fecha (<details><summary>) */
 .blg-prose details { margin: 0 0 10px; border: 1px solid var(--blg-line); border-radius: 14px; background: #fff; }
 .blg-prose details[open] { background: var(--blg-paper); }

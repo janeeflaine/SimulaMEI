@@ -222,7 +222,16 @@ export function normalizeVisual(root) {
             if (!run) { run = document.createElement('p'); c.before(run); changed = true }
             run.appendChild(c)
         }
-        // 3) Caixa vazia começa com um parágrafo
+        // 3) Citações vizinhas viram uma só (o botão cria uma por parágrafo)
+        for (let q = root.firstElementChild; q; q = q.nextElementSibling) {
+            while (q.tagName.toLowerCase() === 'blockquote' && q.nextElementSibling && q.nextElementSibling.tagName.toLowerCase() === 'blockquote') {
+                const n = q.nextElementSibling
+                q.append(...Array.from(n.childNodes))
+                n.remove()
+                changed = true
+            }
+        }
+        // 4) Caixa vazia começa com um parágrafo
         if (!root.firstChild) { const p = document.createElement('p'); p.appendChild(document.createElement('br')); root.appendChild(p); changed = true }
         return changed
     })
@@ -268,3 +277,47 @@ export function insertBlocks(root, html, select = 'sample') {
 export const visualIsEmpty = (root) => !meaningful(root)
 
 export const hasBlockHtml = (html) => /<(p|h[1-6]|ul|ol|li|div|table|blockquote|figure|details|pre|hr)[\s>/]/i.test(html)
+
+/**
+ * Botão de citação: os blocos do primeiro nível tocados pela seleção entram numa citação só
+ * (cada parágrafo continua parágrafo). Se todos já estão citados, a citação sai.
+ */
+export function toggleQuote(root) {
+    const sel = window.getSelection()
+    if (!sel || !sel.rangeCount) return
+    const r = sel.getRangeAt(0)
+    const top = (n) => { while (n && n.parentNode !== root) n = n.parentNode; return n }
+    const a = top(r.startContainer)
+    const z = top(r.endContainer)
+    if (!a || !z) return
+    const list = []
+    for (let n = a; n; n = n.nextSibling) { list.push(n); if (n === z) break }
+    const els = list.filter((n) => n.nodeType === 1)
+    keepSelection(() => {
+        if (els.length && els.every((n) => n.tagName.toLowerCase() === 'blockquote')) {
+            for (const q of els) q.replaceWith(...Array.from(q.childNodes))
+        } else {
+            const q = document.createElement('blockquote')
+            a.before(q)
+            for (const n of list) {
+                if (n.nodeType === 1 && n.tagName.toLowerCase() === 'blockquote') { q.append(...Array.from(n.childNodes)); n.remove() } else q.append(n)
+            }
+        }
+        return true
+    })
+    // Texto solto dentro da citação vira parágrafo
+    for (const q of Array.from(root.querySelectorAll(':scope > blockquote'))) {
+        keepSelection(() => {
+            let run = null
+            let changed = false
+            for (const c of Array.from(q.childNodes)) {
+                if (isTopBlock(c)) { run = null; continue }
+                if (c.nodeType === 3 && !c.nodeValue.trim()) { if (!run) { c.remove(); changed = true; continue } }
+                if (!run) { run = document.createElement('p'); c.before(run); changed = true }
+                run.appendChild(c)
+            }
+            return changed
+        })
+    }
+    normalizeVisual(root)
+}

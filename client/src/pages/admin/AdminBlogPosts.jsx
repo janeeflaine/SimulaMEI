@@ -10,7 +10,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { showToast } from '../../utils/toast'
 import { auth, getJson, coverOf, categoryOf, CATEGORIES, SITE } from '../../components/blog/blogShared'
 import { pasteToBlog, looksLikeHtmlSource } from './pasteToBlog'
-import { serializeBlog, tidyBlogHtml, normalizeVisual, insertBlocks, visualIsEmpty, hasBlockHtml } from './visualHtml'
+import { serializeBlog, tidyBlogHtml, normalizeVisual, insertBlocks, visualIsEmpty, hasBlockHtml, toggleQuote } from './visualHtml'
 import '../blog/Blog.css'
 
 const TZ = 'America/Sao_Paulo'
@@ -216,7 +216,7 @@ const TOOLS = [
 
 // Modo visual: comandos do navegador para cada botão, e os blocos prontos do blog
 const COMMANDS = {
-    h2: ['formatBlock', 'h2'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], quote: ['formatBlock', 'blockquote'],
+    h2: ['formatBlock', 'h2'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'],
     b: ['bold'], i: ['italic'], ul: ['insertUnorderedList'], ol: ['insertOrderedList'],
 }
 const SNIPPETS = {
@@ -246,6 +246,7 @@ export function PostEditor({ id, onClose }) {
     const [link, setLink] = useState({ url: '', text: '' })
     const [imgBox, setImgBox] = useState(null)
     const [visualKey, setVisualKey] = useState(0)
+    const [stuck, setStuck] = useState(false)
     const [slugTouched, setSlugTouched] = useState(!!id)
     const [postId, setPostId] = useState(id || null)
     const areaRef = useRef(null)
@@ -254,10 +255,23 @@ export function PostEditor({ id, onClose }) {
     const errorRef = useRef(null)
     const visualRef = useRef(null)
     const rangeRef = useRef(null)
+    const stickRef = useRef(null)
+    const sentinelRef = useRef(null)
     const formRef = useRef(null)
     formRef.current = form
     const { confirm, dialog } = useConfirmDialog()
     const ready = !!form
+
+    // A barra de botões fica presa no topo ao descer pelo texto; presa, ganha sombra
+    useEffect(() => {
+        const mark = sentinelRef.current
+        const bar = stickRef.current
+        if (!mark || !bar || typeof IntersectionObserver === 'undefined') return undefined
+        const top = parseFloat(getComputedStyle(bar).top) || 0
+        const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < top + 1), { rootMargin: `-${top + 1}px 0px 0px 0px` })
+        io.observe(mark)
+        return () => { io.disconnect(); setStuck(false) }
+    }, [mode, ready])
 
     // Ao abrir a aba Visual (ou depois de salvar), a caixa editável recebe o HTML atual.
     // Ela não é controlada pelo React: cada mudança dentro dela vira HTML em form.html.
@@ -397,6 +411,8 @@ export function PostEditor({ id, onClose }) {
     const visualTool = (t) => {
         if (SNIPPETS[t.id]) { putBlocks(SNIPPETS[t.id]); return }
         restoreRange()
+        // Citação feita aqui: o comando do navegador junta os parágrafos num só
+        if (t.id === 'quote') { toggleQuote(visualRef.current); syncVisual(); saveRange(); return }
         if (COMMANDS[t.id]) document.execCommand(COMMANDS[t.id][0], false, COMMANDS[t.id][1])
         syncVisual()
         saveRange()
@@ -575,6 +591,8 @@ export function PostEditor({ id, onClose }) {
                         </div>
                         {mode !== 'preview' && (
                             <>
+                                <div ref={sentinelRef} className="abg-sticky-mark" aria-hidden="true" />
+                                <div ref={stickRef} className={`abg-sticky${stuck ? ' is-stuck' : ''}`}>
                                 <div className="abg-tools" role="toolbar" aria-label="Formatação">
                                     {TOOLS.map((t) => (
                                         <button key={t.id} type="button" className="abg-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => tool(t)} title={t.label} aria-label={t.label} disabled={t.id === 'img' && uploading === 'body'}>
@@ -603,6 +621,7 @@ export function PostEditor({ id, onClose }) {
                                         </div>
                                     </div>
                                 )}
+                                </div>
                                 {mode === 'visual' ? (
                                     <div className="blg abg-visual-wrap">
                                         <div ref={visualRef} className="abg-visual blg-prose" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Texto do artigo" lang="pt-BR" spellCheck="true"

@@ -150,9 +150,16 @@
 .abg-visual img { max-width: 100%; height: auto; border-radius: 10px; }
 .abg-visual figure { margin: 0 0 1.2em; }
 .abg-visual figcaption { font-size: 0.875rem; color: var(--abg-muted); margin-top: 6px; }
-.abg-visual blockquote { margin: 0 0 1.2em; padding-left: 16px; border-left: 3px solid var(--abg-line); color: #334155; }
 .abg-linkbox { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1.5px solid var(--abg-line); border-bottom: 0; background: #fff; }
 .abg-linkbox__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+/* Barra de botões (e caixas de link e imagem) presa no topo ao descer pelo texto */
+.abg-sticky-mark { height: 0; }
+.abg-sticky { position: sticky; top: 0; z-index: 6; }
+.abg-sticky.is-stuck .abg-tools { border-bottom: 1.5px solid var(--abg-line); border-radius: 0 0 12px 12px; box-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.35); }
+.abg-sticky.is-stuck .abg-linkbox { border-radius: 0 0 12px 12px; border-bottom: 1.5px solid var(--abg-line); box-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.35); }
+.abg-sticky.is-stuck .abg-tools:has(+ .abg-linkbox) { border-bottom: 0; border-radius: 0; box-shadow: none; }
+/* Abaixo de 1100px o admin tem a barra do topo (60px), que também fica presa */
+@media (max-width: 1099px) { .abg-sticky { top: 60px; } }
 .abg-body .abg-help { margin-top: 10px; }
 .abg-preview.blg { padding: 4px 2px 8px; background: transparent; color: var(--abg-text); min-height: 200px; }
 .abg-words { margin: 12px 0 0; font-size: 0.8125rem; color: var(--abg-muted); font-variant-numeric: tabular-nums; }
