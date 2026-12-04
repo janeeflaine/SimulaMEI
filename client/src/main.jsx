@@ -1,5 +1,7 @@
 // Primeiro de tudo: mantém a ordem dos CSS quando as páginas chegam sob demanda
 import './utils/cssOrder'
+// Barras repetidas no endereço viram uma só antes das rotas (react-router 6 fica lento com elas)
+import './utils/safePath'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'

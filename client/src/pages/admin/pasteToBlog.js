@@ -16,7 +16,7 @@ const INLINE = { strong: 'strong', b: 'strong', em: 'em', i: 'em', code: 'code',
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;')
-const squash = (s) => s.replace(/[\s ]+/g, ' ')
+const squash = (s) => s.replace(/[\s\u00a0]+/g, ' ')
 const textOf = (html) => html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
 
 // Pedaços: { block: false, html } para texto e marcas de linha; { block: true, tag, html, inner } para blocos.
@@ -67,7 +67,16 @@ function styleOf(el) {
     }
 }
 
+// Teto de profundidade: HTML aninhado demais (milhares de níveis) estouraria a pilha; o resto vira texto
+const MAX_LEVEL = 150
 function walk(node, ctx) {
+    const level = ctx.level || 0
+    if (level > MAX_LEVEL) return node.nodeType === 1 || node.nodeType === 3 ? [inline(esc(squash(node.textContent || '')))] : []
+    ctx.level = level + 1
+    try { return walkNode(node, ctx) } finally { ctx.level = level }
+}
+
+function walkNode(node, ctx) {
     if (node.nodeType === 3) return [inline(esc(squash(node.nodeValue)))]
     if (node.nodeType !== 1) return []
     const tag = node.tagName.toLowerCase().replace(/^[a-z]+:/, '') // o:p do Word
@@ -175,7 +184,8 @@ export function htmlToBlog(raw, Parser = globalThis.DOMParser) {
 function mdInline(s) {
     let out = esc(s)
     out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
-    out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, url) => (SAFE_HREF.test(url) ? `<a href="${escAttr(url)}">${text}</a>` : text))
+    // Tamanhos limitados: sem limite, um texto com milhares de "[" levava segundos
+    out = out.replace(/\[([^\]\n]{1,300})\]\(([^)\s]{1,2000})\)/g, (m, text, url) => (SAFE_HREF.test(url) ? `<a href="${escAttr(url)}">${text}</a>` : text))
     out = out.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (m, a, b) => `<strong>${a || b}</strong>`)
     out = out.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)|(^|[^_\w])_([^_\s][^_]*?)_(?!\w)/g, (m, p1, a, p2, b) => `${p1 ?? p2}<em>${a ?? b}</em>`)
     return out

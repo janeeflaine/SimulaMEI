@@ -4,12 +4,13 @@
 #   bash .claude/skills/verificar-sistema/scripts/verificar.sh            # tudo
 #   bash .claude/skills/verificar-sistema/scripts/verificar.sh --rapido   # sem a suíte inteira do Jest
 #   bash .claude/skills/verificar-sistema/scripts/verificar.sh --build    # também o build do site
+#   bash .claude/skills/verificar-sistema/scripts/verificar.sh --editor   # também os ataques ao editor do blog (nuvem: jsdom + Chrome)
 # Sai com código 1 se algo FALHOU. Nunca usa o banco de verdade.
 set -u
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 SKILL=".claude/skills/verificar-sistema"
-RAPIDO=0; BUILD=0
-for a in "$@"; do [ "$a" = "--rapido" ] && RAPIDO=1; [ "$a" = "--build" ] && BUILD=1; done
+RAPIDO=0; BUILD=0; EDITOR=0
+for a in "$@"; do [ "$a" = "--rapido" ] && RAPIDO=1; [ "$a" = "--build" ] && BUILD=1; [ "$a" = "--editor" ] && EDITOR=1; done
 FALHAS=0
 ok()     { printf 'OK      %s\n' "$1"; }
 aviso()  { printf 'AVISO   %s\n' "$1"; }
@@ -58,6 +59,11 @@ LEAK=$(grep -rnE --include=*.js 'json\(\{[^}]*(err|error)\.(stack|message)' serv
 [ -n "$LEAK" ] && falhou "resposta com detalhe interno do erro:"$'\n'"$LEAK" || ok "erros sem detalhe interno na resposta"
 JWT=$(grep -rn --include=*.js 'jwt.verify(' server/middleware server/routes | grep -v "algorithms" || true)
 [ -n "$JWT" ] && falhou "jwt.verify sem algorithms: ['HS256']:"$'\n'"$JWT" || ok "token de login só com HS256"
+# HTML montado no navegador: só nos lugares conferidos (texto passa pelo DOMPurify ou é fixo)
+HTMLNAV=$(grep -rnE --include=*.js --include=*.jsx '\.innerHTML\s*=|insertHTML|outerHTML\s*=|document\.write' client/src 2>/dev/null \
+    | grep -vE "AdminBlogPosts.jsx:.*(innerHTML = DOMPurify\.sanitize|execCommand\('insertHTML', false, (html|clean)\))|visualHtml.js:.*t\.innerHTML = |utils/toast.js:.*icon\.innerHTML = ICONS" || true)
+[ -n "$HTMLNAV" ] && falhou "HTML montado no navegador fora dos lugares conferidos (passe pelo DOMPurify):"$'\n'"$HTMLNAV" || ok "HTML no navegador só nos lugares conferidos"
+grep -q "import './utils/safePath'" client/src/main.jsx && ok "endereço com barras repetidas é limpo antes das rotas (safePath)" || falhou "client/src/main.jsx sem import './utils/safePath' (react-router 6 trava com barras repetidas)"
 RND=$(grep -rnE --include=*.js 'Math\.random\(\).*(token|code|codigo|secret|senha|password)' server/routes server/utils 2>/dev/null || true)
 [ -n "$RND" ] && falhou "Math.random para segredo (use crypto):"$'\n'"$RND" || ok "segredos gerados com crypto"
 
@@ -69,7 +75,7 @@ for d in . server; do
     else aviso "$d: $(echo "$R" | grep -iE 'vulnerab|ERR' | head -1)"; fi
 done
 R=$(cd client && npm audit --omit=dev 2>&1 | grep -E 'vulnerabilities|^[a-z@][^ ]*  ' | tr '\n' ' ')
-aviso "client: ${R:-sem resposta} (vite e react-router 6 já conhecidos: atualização à parte)"
+aviso "client: ${R:-sem resposta} (react-router 6, ver SKILL.md: redirecionamento e SSR não se aplicam; travamento por barras tratado no safePath; troca para a v7 em 2027)"
 
 echo "== 6. Testes do servidor"
 if [ $RAPIDO = 1 ]; then
@@ -79,8 +85,24 @@ else
 fi
 grep -qE '^Tests:.*failed|Test suite failed' /tmp/verificar-jest.txt && falhou "Jest: $(grep '^Tests:' /tmp/verificar-jest.txt)" || ok "Jest: $(grep '^Tests:' /tmp/verificar-jest.txt)"
 
+echo "== 7. Testes do client (node --test, sem dependências)"
+CT=$(find client/src -name '*.test.js' -not -path '*/node_modules/*' | sort)
+if [ -n "$CT" ]; then
+    R=$(node --test $CT 2>&1 | grep -E '^# (pass|fail)' | tr '\n' ' ')
+    echo "$R" | grep -q '# fail 0' && ok "client: $R" || falhou "client: $R"
+else aviso "nenhum teste do client"; fi
+
+if [ $EDITOR = 1 ]; then
+    echo "== 8. Ataques ao editor do blog (XSS e travamento)"
+    TOOLS=/tmp/verificar-editor
+    if [ ! -d "$TOOLS/node_modules/jsdom" ]; then (mkdir -p $TOOLS && cd $TOOLS && npm i --no-audit --no-fund --loglevel=error jsdom@24 dompurify@3 >/dev/null 2>&1); fi
+    if TOOLS=$TOOLS node "$SKILL/scripts/editor-ataques.mjs" >/tmp/verificar-editor.txt 2>&1 && python3 -c 'import playwright' 2>/dev/null; then
+        python3 "$SKILL/scripts/editor-ataques.py" | tee -a /tmp/verificar-editor.txt | sed 's/^/        /' || falhou "editor do blog: ataque executou ou conversão travou (ver acima)"
+    else aviso "editor do blog: não rodou (precisa de jsdom, Playwright e Chrome; rode na nuvem): $(tail -2 /tmp/verificar-editor.txt)"; fi
+fi
+
 if [ $BUILD = 1 ]; then
-    echo "== 7. Build do site"
+    echo "== 9. Build do site"
     if (cd client && timeout 300 npx vite build --outDir /tmp/verificar-dist >/tmp/verificar-build.txt 2>&1); then ok "build do client"; else falhou "build do client: $(tail -3 /tmp/verificar-build.txt)"; fi
 fi
 

@@ -51,16 +51,31 @@ function styled(el) {
 }
 
 // Conteúdo de linha (texto, negrito, link...). Blocos que aparecerem dentro viram texto corrido.
-function inline(node) {
+// Teto de profundidade: HTML aninhado demais (milhares de níveis) estouraria a pilha; o resto vira texto
+const MAX_LEVEL = 150
+let level = 0
+const flatText = (node) => esc((node.textContent || '').replace(/[\t\r\n ]+/g, ' '))
+function guarded(fn, node, ...rest) {
+    if (level > MAX_LEVEL) return fn === block ? `<p>${flatText(node)}</p>` : flatText(node)
+    level++
+    try { return fn(node, ...rest) } finally { level-- }
+}
+
+// skip: filhos que ficam de fora (ex.: a lista dentro do item), sem copiar a árvore
+function inline(node, skip) {
+    return inlineNodes(skip ? Array.from(node.childNodes).filter((c) => !skip(c)) : node.childNodes)
+}
+
+function inlineNodes(nodes) {
     let out = ''
-    for (const c of node.childNodes) {
+    for (const c of nodes) {
         if (c.nodeType === 3) { out += esc(c.nodeValue.replace(/[\t\r\n ]+/g, ' ')); continue }
         if (c.nodeType !== 1) continue
         const tag = kindOf(c)
         if (DROP.has(tag)) continue
         if (tag === 'br') { out += '<br>'; continue }
         if (tag === 'img') { const at = attrs('img', c); if (at) out += `<img${at}>`; continue }
-        const inner = inline(c)
+        const inner = guarded(inline, c)
         if (INLINE.has(tag)) {
             const at = attrs(tag, c)
             if (at === null || !hasText(inner)) { out += inner; continue }
@@ -88,23 +103,22 @@ function trimInline(html) {
 }
 
 // Filhos de um bloco: cada bloco numa linha; texto solto vira <p> onde faz sentido
-function blocks(node, depth, where) {
+function blocks(node, depth, where, skip) {
     const lines = []
     let run = []
     const flush = () => {
         if (!run.length) return
-        const wrapper = document.createElement('p')
-        for (const n of run) wrapper.appendChild(n.cloneNode(true))
-        const html = trimInline(inline(wrapper))
+        const html = trimInline(inlineNodes(run))
         if (hasText(html)) lines.push(FLOWS.has(where) ? `${pad(depth)}<p>${html}</p>` : `${pad(depth)}${html}`)
         run = []
     }
     for (const c of node.childNodes) {
+        if (skip && skip(c)) continue
         if (c.nodeType === 1 && DROP.has(kindOf(c))) continue
         if (isInlineNode(c)) { run.push(c); continue }
         if (c.nodeType !== 1) continue
         flush()
-        const b = block(c, depth)
+        const b = guarded(block, c, depth)
         if (b) lines.push(b)
     }
     flush()
@@ -130,13 +144,12 @@ function block(el, depth) {
     if (LEAF_BLOCK.has(tag)) {
         if (tag === 'li') {
             // Item com lista dentro: texto na linha, lista nas linhas de baixo
-            const nested = Array.from(el.children).filter((c) => ['ul', 'ol'].includes(kindOf(c)))
-            const clone = el.cloneNode(true)
-            Array.from(clone.children).filter((c) => ['ul', 'ol'].includes(kindOf(c))).forEach((c) => c.remove())
-            const text = trimInline(inline(clone))
+            const isList = (c) => c.nodeType === 1 && ['ul', 'ol'].includes(kindOf(c))
+            const nested = Array.from(el.children).filter(isList)
+            const text = trimInline(inline(el, isList))
             if (!hasText(text) && !nested.length) return ''
             if (!nested.length) return `${pad(depth)}<li>${text}</li>`
-            return `${pad(depth)}<li>${text}\n${nested.map((n) => block(n, depth + 1)).filter(Boolean).join('\n')}\n${pad(depth)}</li>`
+            return `${pad(depth)}<li>${text}\n${nested.map((n) => guarded(block, n, depth + 1)).filter(Boolean).join('\n')}\n${pad(depth)}</li>`
         }
         const html = trimInline(inline(el))
         if (tag === 'th' || tag === 'td') return `<${tag}${attrs(tag, el)}>${html}</${tag}>`
@@ -150,9 +163,7 @@ function block(el, depth) {
         if (tag === 'details') {
             const sum = Array.from(el.children).find((c) => kindOf(c) === 'summary')
             const q = sum ? trimInline(inline(sum)) : ''
-            const rest = el.cloneNode(true)
-            Array.from(rest.children).filter((c) => kindOf(c) === 'summary').forEach((c) => c.remove())
-            const body = blocks(rest, depth + 1, 'details')
+            const body = blocks(el, depth + 1, 'details', (c) => c.nodeType === 1 && kindOf(c) === 'summary')
             if (!hasText(q) && !body.length) return ''
             return `${pad(depth)}<details>\n${pad(depth + 1)}<summary>${q || 'Pergunta?'}</summary>\n${body.join('\n')}${body.length ? '\n' : ''}${pad(depth)}</details>`
         }
