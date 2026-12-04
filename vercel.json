@@ -5,7 +5,7 @@
     "outputDirectory": "client/dist",
     "functions": {
         "api/index.js": {
-            "includeFiles": "{server/**,client/dist/index.html}",
+            "includeFiles": "server/**",
             "maxDuration": 30
         }
     },

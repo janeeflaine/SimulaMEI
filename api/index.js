@@ -18,7 +18,13 @@ const financeRoutes = require('../server/routes/finance.routes')
 const invoiceRoutes = require('../server/routes/invoice.routes')
 const stripeRoutes = require('../server/routes/stripe.routes')
 const whatsappRoutes = require('../server/routes/whatsapp.routes')
-const blogRoutes = require('../server/routes/blog.routes')
+// Blog: protegido como o e-mail recebido; se não carregar, só o blog fica desligado
+let blogRoutes = null
+try {
+    blogRoutes = require('../server/routes/blog.routes')
+} catch (err) {
+    console.error('Blog desligado: não foi possível carregar a rota:', err && err.stack)
+}
 // E-mail recebido: protegido para nunca derrubar a API ao iniciar (o svix é um módulo ES;
 // o Node 24 da Vercel carrega, mas se um dia não carregar só esta rota fica desligada)
 let emailRoutes = null
@@ -73,15 +79,19 @@ const blogSchema = async (req, res, next) => {
     await Promise.race([ensureSchema(), new Promise(r => setTimeout(r, 8000))]).catch(() => {})
     next()
 }
-app.get('/ads.txt', blogSchema, blogRoutes.adsTxtHandler)
-app.get('/blog-sitemap.xml', blogSchema, blogRoutes.sitemapHandler)
-app.get('/blog', blogSchema, blogRoutes.pageHandler)
-app.get('/blog/feed.xml', blogSchema, blogRoutes.feedHandler)
-app.get('/blog/:slug', blogSchema, blogRoutes.pageHandler)
+if (blogRoutes) {
+    app.get('/ads.txt', blogSchema, blogRoutes.adsTxtHandler)
+    app.get('/blog-sitemap.xml', blogSchema, blogRoutes.sitemapHandler)
+    app.get('/blog', blogSchema, blogRoutes.pageHandler)
+    app.get('/blog/feed.xml', blogSchema, blogRoutes.feedHandler)
+    app.get('/blog/:slug', blogSchema, blogRoutes.pageHandler)
+}
 
 // Routes
-app.use('/api/blog', blogRoutes.router)
-app.use('/api/admin/blog', blogRoutes.admin)
+if (blogRoutes) {
+    app.use('/api/blog', blogRoutes.router)
+    app.use('/api/admin/blog', blogRoutes.admin)
+}
 app.use('/api/settings', settingsRoutes)
 app.use('/api/auth', authRoutes)
 app.use('/api/simulate', simulationRoutes)

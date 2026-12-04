@@ -5,14 +5,20 @@
  * de gravar: só ficam as marcas de texto da lista abaixo (sem script, estilo, iframe,
  * eventos como onclick, nem links javascript:). O site limpa de novo com o DOMPurify.
  */
-// O sanitize-html usa um leitor de HTML só em módulo ES: o Node 24 (Vercel) carrega pelo
-// require normal; o Jest não, e nos testes ele vem pelo require do próprio Node.
-let sanitizeHtml
-try {
-    sanitizeHtml = require('sanitize-html')
-} catch (err) {
-    if (err?.name !== 'SyntaxError' && err?.code !== 'ERR_REQUIRE_ESM') throw err
-    sanitizeHtml = process.getBuiltinModule('module').createRequire(__filename)('sanitize-html')
+// O sanitize-html é carregado só quando um artigo é salvo: se um dia ele não carregar,
+// só salvar artigo falha (com aviso), e o resto do servidor continua de pé.
+// Ele usa um leitor de HTML só em módulo ES: o Node 24 carrega pelo require normal; o
+// Jest não, e nos testes ele vem pelo require do próprio Node.
+let sanitizer = null
+function getSanitizer() {
+    if (sanitizer) return sanitizer
+    try {
+        sanitizer = require('sanitize-html')
+    } catch (err) {
+        if (err?.name !== 'SyntaxError' && err?.code !== 'ERR_REQUIRE_ESM') throw err
+        sanitizer = process.getBuiltinModule('module').createRequire(__filename)('sanitize-html')
+    }
+    return sanitizer
 }
 
 const CATEGORIES = ['impostos', 'limite', 'dinheiro', 'novidades']
@@ -72,7 +78,7 @@ const plainText = (html) => decodeEntities(String(html || '').replace(/<[^>]*>/g
 function cleanArticleHtml(raw) {
     const used = new Set()
     const toc = []
-    const html = sanitizeHtml(String(raw || ''), {
+    const html = getSanitizer()(String(raw || ''), {
         allowedTags: [
             'p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'sup', 'sub', 'small',
             'a', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr', 'code', 'pre',
@@ -177,7 +183,13 @@ function postDataOf(body) {
 
     const rawHtml = String(str('html'))
     if (rawHtml.length > MAX_HTML) return { error: 'O texto do artigo está grande demais.' }
-    const article = cleanArticleHtml(rawHtml)
+    let article
+    try {
+        article = cleanArticleHtml(rawHtml)
+    } catch (err) {
+        console.error('[blog] limpeza do texto:', err && err.message)
+        return { error: 'Não deu para conferir o texto do artigo agora. Tente de novo em alguns minutos.' }
+    }
 
     let sources = body.sources == null ? [] : body.sources
     if (!Array.isArray(sources) || sources.length > 20) return { error: 'Coloque até 20 fontes.' }
