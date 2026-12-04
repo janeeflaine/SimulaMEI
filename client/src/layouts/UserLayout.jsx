@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import {
-    Home, LayoutDashboard, Wallet, Bell, Gem, Calculator, ChevronDown,
+    Home, LayoutDashboard, Wallet, Bell, Gem, Calculator, ChevronDown, Percent,
     ReceiptText, CalendarClock, Tags, CreditCard, WalletCards,
     Building2, Mail, MessageCircle, Phone, Clock, TriangleAlert, ArrowRight, Newspaper
 } from 'lucide-react'
@@ -18,7 +18,8 @@ const FINANCE_LINKS = [
     { to: '/financas/contas', label: 'Contas a pagar', Icon: CalendarClock },
     { to: '/financas/categorias', label: 'Categorias', Icon: Tags },
     { to: '/financas/cartoes', label: 'Cartões', Icon: CreditCard },
-    { to: '/financas/gerenciar-contas', label: 'Carteiras', Icon: WalletCards, separated: true }
+    { to: '/financas/gerenciar-contas', label: 'Carteiras', Icon: WalletCards, separated: true },
+    { to: '/calculadora-de-margem', label: 'Calculadora de margem', Icon: Percent, separated: true }
 ]
 
 export default function UserLayout() {
@@ -177,7 +178,7 @@ export default function UserLayout() {
                                     <div ref={financeRef} className={`nav-dropdown ${isFinanceOpen ? 'active' : ''}`}>
                                         <button
                                             type="button"
-                                            className={`nav-link dropdown-trigger ${location.pathname.startsWith('/financas') ? 'active' : ''}`}
+                                            className={`nav-link dropdown-trigger ${FINANCE_LINKS.some(({ to }) => isFinanceItemActive(to)) ? 'active' : ''}`}
                                             aria-expanded={isFinanceOpen}
                                             aria-controls="menu-financas"
                                             onClick={(e) => {
@@ -246,6 +247,9 @@ export default function UserLayout() {
                                     <Link to="/simular" className={`nav-link ${location.pathname === '/simular' ? 'active' : ''}`}>
                                         <Calculator size={16} aria-hidden="true" /> Simular
                                     </Link>
+                                    <Link to="/calculadora-de-margem" className={`nav-link ${location.pathname === '/calculadora-de-margem' ? 'active' : ''}`}>
+                                        <Percent size={16} aria-hidden="true" /> Margem
+                                    </Link>
                                     <Link to="/planos" className={`nav-link nav-link-plans ${location.pathname === '/planos' ? 'active' : ''}`}>
                                         <Gem size={16} aria-hidden="true" /> Planos
                                     </Link>
@@ -291,6 +295,7 @@ export default function UserLayout() {
                             <ul className="footer-links">
                                 <li><Link to="/">Página Inicial</Link></li>
                                 <li><Link to="/simular">Simulador MEI</Link></li>
+                                <li><Link to="/calculadora-de-margem">Calculadora de margem</Link></li>
                                 <li><Link to="/planos">Planos & Preços</Link></li>
                                 <li><Link to="/blog" reloadDocument={!onBlog}>Blog</Link></li>
                                 {user ? (

@@ -42,6 +42,8 @@ const AccountManager = lazyPage(() => import('./pages/Finance/AccountManager'))
 // Blog
 const BlogHome = lazyPage(() => import('./pages/blog/BlogHome'))
 const BlogPost = lazyPage(() => import('./pages/blog/BlogPost'))
+// Ferramentas
+const ProfitMargin = lazyPage(() => import('./pages/ProfitMargin'))
 
 // Admin Pages
 const AdminLogin = lazyPage(() => import('./pages/admin/AdminLogin'))
@@ -70,7 +72,7 @@ const PRELOAD = [
     ['/cadastro', Register], ['/esqueci-senha', ForgotPassword], ['/redefinir-senha', ResetPassword], ['/confirmar-email', ConfirmEmail],
     ['/politica-de-privacidade', PrivacyPolicy], ['/privacidade', PrivacyPolicy],
     ['/termos-de-servico', TermsOfService], ['/termos', TermsOfService], ['/contato', Contact],
-    ['/blog', BlogHome], ['/blog/:slug', BlogPost],
+    ['/blog', BlogHome], ['/blog/:slug', BlogPost], ['/calculadora-de-margem', ProfitMargin],
     ['/exclusao-de-dados', DataDeletion], ['/dashboard', Dashboard], ['/comparativo', Comparison],
     ['/conta', Account], ['/alertas', Alerts], ['/financas/contas', BillsToPay],
     ['/financas/cartoes', CreditCards], ['/financas/cartoes/:id', CardDashboard],
@@ -129,6 +131,7 @@ function App() {
                         <Route path="/contato" element={<Contact />} />
                         <Route path="/blog" element={<BlogHome />} />
                         <Route path="/blog/:slug" element={<BlogPost />} />
+                        <Route path="/calculadora-de-margem" element={<ProfitMargin />} />
                         <Route path="/exclusao-de-dados" element={<DataDeletion />} />
 
                         {/* Protected User Routes */}
