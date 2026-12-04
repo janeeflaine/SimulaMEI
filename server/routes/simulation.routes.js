@@ -2,8 +2,21 @@ const express = require('express')
 const { db } = require('../db')
 const { getMeiLimits, currentYearBR } = require('../utils/meiLimits')
 const { authMiddleware, optionalAuth } = require('../middleware/auth')
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit')
+const { getClientIp } = require('../middleware/requestContext')
 
 const router = express.Router()
+
+// Simulador público: no máximo 30 contas por minuto por IP (cada uma lê as regras no banco)
+const simulateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Muitas simulações seguidas. Espere um minuto e tente de novo.' },
+    keyGenerator: (req) => { try { return ipKeyGenerator(String(getClientIp(req)), 64) } catch (_) { return String(getClientIp(req)) } },
+    validate: { xForwardedForHeader: false, trustProxy: false },
+})
 
 const tax = require('../logic/meiTax')
 
@@ -46,7 +59,7 @@ router.get('/info', async (req, res) => {
 })
 
 // Simulate (no auth required)
-router.post('/', optionalAuth, async (req, res) => {
+router.post('/', simulateLimiter, optionalAuth, async (req, res) => {
     try {
         const { activityType } = req.body || {}
         const revenueType = (req.body || {}).revenueType === 'anual' ? 'anual' : 'mensal'

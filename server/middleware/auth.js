@@ -16,7 +16,8 @@ const authMiddleware = async (req, res, next) => {
         }
 
         const token = authHeader.split(' ')[1]
-        const decoded = jwt.verify(token, JWT_SECRET)
+        // Só HS256 (o mesmo do generateToken): token assinado de outro jeito é recusado
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] })
 
         // Check DB for latest status and expiry (Async)
         const result = await db.query(`
@@ -146,21 +147,22 @@ const adminMiddleware = (req, res, next) => {
     next()
 }
 
+// Login opcional (Simulador): com token, faz a mesma conferência do authMiddleware (conta
+// bloqueada ou excluída, sessão trocada, plano vencido). Se não passar, segue como visitante.
+// Antes o token só era decodificado: conta bloqueada ou sessão encerrada continuava valendo
+// aqui, e o papel (role) vinha do próprio token, não do banco.
 const optionalAuth = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization
-
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-            const token = authHeader.split(' ')[1]
-            const decoded = jwt.verify(token, JWT_SECRET)
-            req.user = decoded
-        }
-
-        next()
-    } catch (error) {
-        // Token invalid, but continue without user
+    const authHeader = req.headers.authorization
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return next()
+    let done = false
+    const asVisitor = () => {
+        if (done) return
+        done = true
+        delete req.user
         next()
     }
+    const quiet = { status() { return quiet }, set() { return quiet }, json: asVisitor, send: asVisitor, end: asVisitor }
+    authMiddleware(req, quiet, () => { if (!done) { done = true; next() } }).catch(asVisitor)
 }
 
 const generateToken = (user) => {
@@ -173,7 +175,7 @@ const generateToken = (user) => {
             sv:    user.sessionVersion || 1,  // session version for concurrent-login prevention
         },
         JWT_SECRET,
-        { expiresIn: '7d' }
+        { expiresIn: '7d', algorithm: 'HS256' }
     )
 }
 

@@ -132,10 +132,23 @@ function markAsRead(messageId) {
 }
 
 /** Baixa áudio, imagem ou documento recebido. Recusa arquivos acima de 10MB. */
+const META_MEDIA_HOSTS = ['fbsbx.com', 'facebook.com', 'fbcdn.net', 'whatsapp.net', 'whatsapp.com']
+function isMetaMediaUrl(url) {
+    try {
+        const u = new URL(url)
+        return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
+            META_MEDIA_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith('.' + h))
+    } catch (_) {
+        return false
+    }
+}
+
 async function downloadMedia(mediaId) {
     const { token } = getConfig()
     const meta = await graphRequest(encodeURIComponent(mediaId))
     if (!meta.url) throw new Error('Mídia sem URL de download')
+    // O token da Meta só vai para endereço https da própria Meta (fbsbx.com e afins)
+    if (!isMetaMediaUrl(meta.url)) throw new Error('Endereço de mídia fora da Meta')
     if (meta.file_size && Number(meta.file_size) > MAX_MEDIA_BYTES) {
         const err = new Error('Arquivo maior que 10MB')
         err.code = 'MEDIA_TOO_LARGE'
@@ -167,6 +180,7 @@ function verifySignature(rawBody, signatureHeader, appSecret) {
 }
 
 module.exports = {
+    isMetaMediaUrl,
     MAX_MEDIA_BYTES,
     sendText,
     sendButtons,

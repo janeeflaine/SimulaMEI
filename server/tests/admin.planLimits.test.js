@@ -13,7 +13,6 @@ jest.mock('../middleware/auth', () => ({
 const mockAudit = { log: jest.fn(async () => {}) }
 jest.mock('../utils/auditLogger', () => mockAudit)
 jest.mock('../utils/userDeletion', () => ({ deleteUserData: jest.fn(), cancelStripeSubscriptionIfActive: jest.fn() }))
-jest.mock('../utils/encryption', () => ({ encrypt: (v) => `enc(${v})` }))
 
 const express = require('express')
 const request = require('supertest')

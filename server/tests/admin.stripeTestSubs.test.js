@@ -12,7 +12,6 @@ jest.mock('../middleware/auth', () => ({
 const mockAudit = { log: jest.fn(async () => {}) }
 jest.mock('../utils/auditLogger', () => mockAudit)
 jest.mock('../utils/userDeletion', () => ({ deleteUserData: jest.fn(), cancelStripeSubscriptionIfActive: jest.fn() }))
-jest.mock('../utils/encryption', () => ({}))
 const mockStripe = { subscriptions: { retrieve: jest.fn() } }
 jest.mock('stripe', () => () => mockStripe)
 

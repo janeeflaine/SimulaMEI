@@ -38,8 +38,8 @@ beforeEach(() => {
 })
 
 describe('texto do artigo', () => {
-    test('tira script, eventos, javascript:, iframe, estilo e svg', () => {
-        const { html } = blog.cleanArticleHtml(
+    test('tira script, eventos, javascript:, iframe, estilo e svg', async () => {
+        const { html } = await blog.cleanArticleHtml(
             '<p onclick="roubar()" style="color:red">Oi <a href="javascript:alert(1)">x</a><script>alert(1)</script></p>' +
             '<img src="x" onerror="alert(1)"><img src="javascript:alert(1)"><iframe src="https://mal.com"></iframe>' +
             '<svg><script>alert(1)</script></svg><a href="//mal.com">y</a><a href="data:text/html,<script>">z</a>' +
@@ -49,18 +49,83 @@ describe('texto do artigo', () => {
         expect(html).toContain('<div class="blg-callout">Na prática</div>')
     })
 
-    test('link para fora abre em outra aba sem passar a página de origem; sumário pelos <h2>', () => {
-        const r = blog.cleanArticleHtml('<h2>Quanto custa?</h2><p><a href="https://www.gov.br/mei">Portal</a> <a href="/simular">Simular</a></p><h2>Quanto custa?</h2><h3>Detalhe</h3>')
+    test('link para fora abre em outra aba sem passar a página de origem; sumário pelos <h2>', async () => {
+        const r = await blog.cleanArticleHtml('<h2>Quanto custa?</h2><p><a href="https://www.gov.br/mei">Portal</a> <a href="/simular">Simular</a></p><h2>Quanto custa?</h2><h3>Detalhe</h3>')
         expect(r.html).toContain('<a href="https://www.gov.br/mei" target="_blank" rel="noopener noreferrer">Portal</a>')
         expect(r.html).toContain('<a href="/simular">Simular</a>')
         expect(r.toc).toEqual([{ id: 'quanto-custa', text: 'Quanto custa?' }, { id: 'quanto-custa-2', text: 'Quanto custa?' }])
         expect(r.html).toContain('<h3 id="detalhe">')
     })
 
-    test('imagem só do próprio blog ou https', () => {
-        const r = blog.cleanArticleHtml('<img src="/api/blog/images/0123456789abcdef01234567" alt="a"><img src="http://inseguro.com/a.png"><img src="/etc/passwd">')
+    test('imagem só do próprio blog ou https', async () => {
+        const r = await blog.cleanArticleHtml('<img src="/api/blog/images/0123456789abcdef01234567" alt="a"><img src="http://inseguro.com/a.png"><img src="/etc/passwd">')
         expect(r.html).toContain('src="/api/blog/images/0123456789abcdef01234567"')
         expect(r.html).not.toMatch(/inseguro|passwd/)
+    })
+})
+
+describe('texto do artigo: ataques conhecidos', () => {
+    // Casos das falhas recentes do sanitize-html (textarea com barra, noscript, SVG/SMIL,
+    // meta refresh) e truques clássicos de XSS. A saída é lida de novo e conferida marca por marca.
+    const PAYLOADS = [
+        '<textarea></textarea/><img src=x onerror=alert(1)>',
+        '<noscript><p title="</noscript><img src=x onerror=alert(1)>"></noscript>',
+        '<svg><animate attributeName="href" values="javascript:alert(1)"/><a><text>x</text></a></svg>',
+        '<meta http-equiv="refresh" content="0;url=javascript:alert(1)">',
+        '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>',
+        '<!--><script>alert(1)</script>-->',
+        '<![CDATA[<script>alert(1)</script>]]>',
+        '<a href="jav&#x09;ascript:alert(1)">x</a><a href="&#106;avascript:alert(1)">y</a><a href=" javascript:alert(1)">z</a>',
+        '<a href="JaVaScRiPt:alert(1)">x</a><a href="vbscript:msgbox(1)">x</a><a href="data:text/html;base64,PHNjcmlwdD4=">x</a>',
+        '<img src="https://ok.com/a.png" onerror="alert(1)" style="x" srcset="javascript:1">',
+        '<img src=https://ok.com/a.png"onerror=alert(1)//>',
+        '<p onmouseover=alert(1)>a</p><div class="blg-callout" id="x" data-x="1">b</div>',
+        '<scr<script>ipt>alert(1)</scr</script>ipt>',
+        '&lt;script&gt;alert(1)&lt;/script&gt;',
+        '<a href="/ok" target="_top" rel="opener">x</a>',
+        '<iframe srcdoc="<script>alert(1)</script>"></iframe><object data="x"></object><embed src="x">',
+        '<form action="https://mal.com"><input name=x><button formaction=javascript:alert(1)>x</button></form>',
+        '<base href="https://mal.com/"><link rel=stylesheet href="https://mal.com/x.css">',
+        '<style>@import "https://mal.com/x.css"</style><p style="background:url(javascript:alert(1))">x</p>',
+        '<template><img src=x onerror=alert(1)></template><select><option><img src=x onerror=alert(1)></option></select>',
+        '<td colspan="99999" rowspan="-1">x</td><th scope="javascript:1">y</th><ol start="1e9">z</ol>',
+    ]
+    const ALLOWED = {
+        p: ['class'], h2: ['id'], h3: ['id'], h4: [], strong: [], em: [], u: [], s: [], mark: [], sup: [], sub: [], small: [],
+        a: ['href', 'title', 'target', 'rel'], ul: [], ol: ['start'], li: [], blockquote: [], br: [], hr: [], code: [], pre: [],
+        table: [], thead: [], tbody: [], tfoot: [], tr: [], th: ['colspan', 'rowspan', 'scope'], td: ['colspan', 'rowspan'], caption: [],
+        figure: [], figcaption: [], img: ['src', 'alt', 'width', 'height', 'loading'], div: ['class'],
+    }
+    const parse = (html) => {
+        const found = []
+        const { Parser } = process.getBuiltinModule('module').createRequire(__filename)('htmlparser2')
+        const p = new Parser({ onopentag: (name, attribs) => found.push({ name, attribs }) }, { decodeEntities: true })
+        p.write(html); p.end()
+        return found
+    }
+
+    test.each(PAYLOADS)('%s', async (payload) => {
+        const { html } = await blog.cleanArticleHtml(payload)
+        for (const { name, attribs } of parse(html)) {
+            expect(Object.keys(ALLOWED)).toContain(name)
+            for (const [k, v] of Object.entries(attribs)) {
+                expect(ALLOWED[name]).toContain(k)
+                if (k === 'href') expect(blog.isSafeHref(v)).toBe(true)
+                if (k === 'src') expect(blog.isSafeImageUrl(v)).toBe(true)
+                if (k === 'class') expect(v).toBe('blg-callout')
+            }
+        }
+        expect(html).not.toMatch(/<script|<style|<iframe|<svg|<math|<form|<meta|<base|<link|javascript:|vbscript:|data:text|onerror|onmouseover|srcdoc/i)
+    })
+
+    test('texto com < e & continua texto', async () => {
+        const { html } = await blog.cleanArticleHtml('<p>DAS &lt; R$ 90 &amp; INSS 5% &lt;script&gt;</p>')
+        expect(html).toBe('<p>DAS &lt; R$ 90 &amp; INSS 5% &lt;script&gt;</p>')
+    })
+
+    test('marcas abertas e mal fechadas saem fechadas', async () => {
+        const { html } = await blog.cleanArticleHtml('<p><strong>a<em>b</p><ul><li>c')
+        expect(html).toBe('<p><strong>a<em>b</em></strong></p><ul><li>c</li></ul>')
     })
 })
 
@@ -81,25 +146,25 @@ describe('dados do artigo', () => {
         [{ html: 'x'.repeat(200001) }, /grande/],
         [{ title: 123 }, /texto/],
         [{ featured: 'sim' }, /Destaque/],
-    ])('recusa %o', (extra, msg) => {
-        const r = blog.postDataOf(validPost(extra))
+    ])('recusa %o', async (extra, msg) => {
+        const r = await blog.postDataOf(validPost(extra))
         expect(r.error).toMatch(msg)
     })
 
-    test('aceita o artigo certo e monta o endereço pelo título quando vem vazio', () => {
-        const r = blog.postDataOf(validPost({ slug: '', title: 'Perdão do INSS do MEI: o que fazer agora?' }))
+    test('aceita o artigo certo e monta o endereço pelo título quando vem vazio', async () => {
+        const r = await blog.postDataOf(validPost({ slug: '', title: 'Perdão do INSS do MEI: o que fazer agora?' }))
         expect(r.error).toBeUndefined()
         expect(r.data.slug).toBe('perdao-do-inss-do-mei-o-que-fazer-agora')
         expect(r.data.readMinutes).toBeGreaterThanOrEqual(1)
     })
 
-    test('rascunho pode ficar curto', () => {
-        expect(blog.postDataOf(validPost({ status: 'draft', html: '', lead: '' })).error).toBeUndefined()
+    test('rascunho pode ficar curto', async () => {
+        expect(await blog.postDataOf(validPost({ status: 'draft', html: '', lead: '' })).error).toBeUndefined()
     })
 })
 
 describe('anúncios', () => {
-    test('nunca guarda código: só os dados conferidos do bloco', () => {
+    test('nunca guarda código: só os dados conferidos do bloco', async () => {
         const r = blog.adSlotOf({ type: 'adsense', client: 'ca-pub-1234567890123456', slot: '9876543210', format: 'auto', responsive: true, code: '<script>alert(1)</script>' })
         expect(r.slot).toEqual({ type: 'adsense', slot: '9876543210', format: 'auto', layout: null, responsive: true })
         expect(JSON.stringify(r)).not.toMatch(/script/)
@@ -296,13 +361,13 @@ describe('política de segurança (vercel.json)', () => {
     const rule = (src) => vercel.headers.find((h) => h.source === src)
     const csp = (h) => h.headers.find((x) => x.key === 'Content-Security-Policy').value
 
-    test('no blog é a mesma do servidor, com o AdSense', () => {
+    test('no blog é a mesma do servidor, com o AdSense', async () => {
         expect(csp(rule('/blog'))).toBe(routes.BLOG_CSP)
         expect(csp(rule('/blog/(.*)'))).toBe(routes.BLOG_CSP)
         expect(routes.BLOG_CSP).toMatch(/frame-ancestors 'none'/)
     })
 
-    test('fora do blog continua sem AdSense e sem janelas de fora', () => {
+    test('fora do blog continua sem AdSense e sem janelas de fora', async () => {
         const general = vercel.headers[0]
         const re = new RegExp('^' + general.source + '$')
         expect(re.test('/dashboard')).toBe(true)
@@ -313,7 +378,7 @@ describe('política de segurança (vercel.json)', () => {
         expect(csp(general)).toMatch(/frame-src 'none'/)
     })
 
-    test('os endereços do blog vão para o servidor antes da página do site', () => {
+    test('os endereços do blog vão para o servidor antes da página do site', async () => {
         const sources = vercel.rewrites.map((r) => r.source)
         for (const s of ['/blog', '/blog/:slug', '/ads.txt', '/blog-sitemap.xml']) {
             expect(sources.indexOf(s)).toBeGreaterThan(-1)

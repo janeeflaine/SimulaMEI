@@ -8,7 +8,6 @@ const mockDb = { query: jest.fn() }
 jest.mock('../db', () => ({ db: mockDb, pool: mockDb }))
 jest.mock('../utils/email', () => ({ sendPasswordResetEmail: jest.fn(), sendTrialConfirmEmail: jest.fn(async () => ({ sent: true })) }))
 jest.mock('../utils/auditLogger', () => ({ log: jest.fn().mockResolvedValue() }))
-jest.mock('../utils/encryption', () => ({ encrypt: (v) => `enc(${v})` }))
 jest.mock('../middleware/auth', () => {
     const real = jest.requireActual('../middleware/auth')
     return {

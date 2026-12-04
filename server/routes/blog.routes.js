@@ -591,7 +591,7 @@ async function slugTaken(slug, exceptId) {
 const SLUG_TAKEN = { message: 'Já existe um artigo com este endereço. Escolha outro.', reason: 'slug' }
 
 admin.post('/posts', async (req, res) => {
-    const checked = blog.postDataOf(req.body)
+    const checked = await blog.postDataOf(req.body)
     if (checked.error) return res.status(400).json({ message: checked.error })
     const d = checked.data
     try {
@@ -618,7 +618,7 @@ admin.post('/posts', async (req, res) => {
 admin.put('/posts/:id', async (req, res) => {
     const id = toId(req.params.id)
     if (!id) return res.status(404).json({ message: 'Artigo não encontrado.' })
-    const checked = blog.postDataOf(req.body)
+    const checked = await blog.postDataOf(req.body)
     if (checked.error) return res.status(400).json({ message: checked.error })
     const d = checked.data
     try {

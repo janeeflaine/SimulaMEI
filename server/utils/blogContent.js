@@ -5,20 +5,18 @@
  * de gravar: só ficam as marcas de texto da lista abaixo (sem script, estilo, iframe,
  * eventos como onclick, nem links javascript:). O site limpa de novo com o DOMPurify.
  */
-// O sanitize-html é carregado só quando um artigo é salvo: se um dia ele não carregar,
-// só salvar artigo falha (com aviso), e o resto do servidor continua de pé.
-// Ele usa um leitor de HTML só em módulo ES: o Node 24 carrega pelo require normal; o
-// Jest não, e nos testes ele vem pelo require do próprio Node.
-let sanitizer = null
-function getSanitizer() {
-    if (sanitizer) return sanitizer
+// Leitor de HTML (htmlparser2): carregado só quando um artigo é salvo, com import(), que
+// funciona na Vercel (lá o require de pacote em módulo ES falha, como já acontecia com o
+// svix). No Jest o import() não funciona: lá vem pelo require do próprio Node.
+let parserModule = null
+async function loadParser() {
+    if (parserModule) return parserModule
     try {
-        sanitizer = require('sanitize-html')
+        parserModule = await import('htmlparser2')
     } catch (err) {
-        if (err?.name !== 'SyntaxError' && err?.code !== 'ERR_REQUIRE_ESM') throw err
-        sanitizer = process.getBuiltinModule('module').createRequire(__filename)('sanitize-html')
+        parserModule = process.getBuiltinModule('module').createRequire(__filename)('htmlparser2')
     }
-    return sanitizer
+    return parserModule
 }
 
 const CATEGORIES = ['impostos', 'limite', 'dinheiro', 'novidades']
@@ -27,8 +25,11 @@ const IMAGE_PATH_RE = /^\/api\/blog\/images\/[a-f0-9]{24}$/
 const MAX_HTML = 200000
 
 // Endereço de imagem aceito: do próprio site (imagem enviada pelo admin) ou https
+// Aspas, espaços, < > e crase nunca aparecem num endereço de verdade (o navegador os codifica)
+const BAD_URL_CHARS = /["'<>`\s\\]/
+
 function isSafeImageUrl(url) {
-    if (typeof url !== 'string' || url.length > 500) return false
+    if (typeof url !== 'string' || url.length > 500 || BAD_URL_CHARS.test(url)) return false
     if (IMAGE_PATH_RE.test(url)) return true
     try {
         const u = new URL(url)
@@ -40,7 +41,7 @@ function isSafeImageUrl(url) {
 
 // Link aceito: https, http, e-mail, telefone, âncora (#) ou caminho do site (/...)
 function isSafeHref(href) {
-    if (typeof href !== 'string' || href.length > 1000) return false
+    if (typeof href !== 'string' || href.length > 1000 || BAD_URL_CHARS.test(href)) return false
     if (/^#[A-Za-z0-9_-]{1,80}$/.test(href)) return true
     if (href.startsWith('/') && !href.startsWith('//') && !/[\\\s]/.test(href)) return true
     try {
@@ -71,68 +72,99 @@ const decodeEntities = (s) => String(s)
 
 const plainText = (html) => decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
 
+// Marcas que ficam (o resto sai, mantendo o texto de dentro) e as que saem com o conteúdo
+const ALLOWED_TAGS = new Set([
+    'p', 'h2', 'h3', 'h4', 'strong', 'em', 'u', 's', 'mark', 'sup', 'sub', 'small',
+    'a', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr', 'code', 'pre',
+    'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+    'figure', 'figcaption', 'img', 'div',
+])
+const RENAME = { b: 'strong', i: 'em', h1: 'h2' }
+const VOID_TAGS = new Set(['br', 'hr', 'img'])
+const DROP_WITH_CONTENT = new Set([
+    'script', 'style', 'textarea', 'option', 'select', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed',
+    'svg', 'math', 'template', 'title', 'head', 'xmp', 'noembed', 'noframes', 'plaintext', 'canvas', 'audio', 'video',
+])
+const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escAttr = (s) => escText(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+const intIn = (v, min, max) => {
+    const n = Number(v)
+    return Number.isInteger(n) && n >= min && n <= max ? String(n) : null
+}
+
+// Atributos de cada marca, já conferidos (o que não está aqui sai). null = a marca sai e o texto fica.
+function attrsFor(tag, a) {
+    const out = []
+    if (tag === 'a') {
+        const href = String(a.href || '').trim()
+        if (!isSafeHref(href)) return null
+        out.push(['href', href])
+        if (a.title) out.push(['title', String(a.title).slice(0, 200)])
+        // Link para fora abre em outra aba e não passa a página de origem
+        if (isExternal(href) || a.target === '_blank') out.push(['target', '_blank'], ['rel', 'noopener noreferrer'])
+    } else if (tag === 'img') {
+        const src = String(a.src || '').trim()
+        if (!isSafeImageUrl(src)) return null
+        out.push(['src', src], ['alt', String(a.alt || '').slice(0, 200)])
+        for (const k of ['width', 'height']) { const n = intIn(a[k], 1, 4000); if (n) out.push([k, n]) }
+        out.push(['loading', 'lazy'])
+    } else if (tag === 'th' || tag === 'td') {
+        for (const k of ['colspan', 'rowspan']) { const n = intIn(a[k], 1, 50); if (n) out.push([k, n]) }
+        if (tag === 'th' && ['row', 'col', 'rowgroup', 'colgroup'].includes(a.scope)) out.push(['scope', a.scope])
+    } else if (tag === 'div' || tag === 'p') {
+        if (String(a.class || '').split(/\s+/).includes('blg-callout')) out.push(['class', 'blg-callout'])
+    } else if (tag === 'ol') {
+        const n = intIn(a.start, 0, 10000)
+        if (n) out.push(['start', n])
+    }
+    return out
+}
+
 /**
  * Limpa o HTML do artigo e monta o sumário pelos títulos <h2> (cada um ganha um id).
- * Devolve { html, toc: [{ id, text }], words, readMinutes }.
+ * O HTML é lido e escrito de novo do zero: só saem as marcas e os atributos da lista,
+ * com todo texto e valor escapados. Devolve { html, toc: [{ id, text }], words, readMinutes }.
  */
-function cleanArticleHtml(raw) {
-    const used = new Set()
-    const toc = []
-    const html = getSanitizer()(String(raw || ''), {
-        allowedTags: [
-            'p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'sup', 'sub', 'small',
-            'a', 'ul', 'ol', 'li', 'blockquote', 'br', 'hr', 'code', 'pre',
-            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
-            'figure', 'figcaption', 'img', 'div',
-        ],
-        allowedAttributes: {
-            a: ['href', 'title', 'target', 'rel'],
-            img: ['src', 'alt', 'width', 'height', 'loading'],
-            th: ['colspan', 'rowspan', 'scope'],
-            td: ['colspan', 'rowspan'],
-            div: ['class'],
-            p: ['class'],
-            ol: ['start'],
+async function cleanArticleHtml(raw) {
+    const { Parser } = await loadParser()
+    let out = ''
+    let skip = 0 // dentro de uma marca que sai com o conteúdo (script, style, svg...)
+    const stack = [] // marcas abertas: { tag, written }
+    const parser = new Parser({
+        onopentag(name, attribs) {
+            if (skip) { skip++; return }
+            if (DROP_WITH_CONTENT.has(name)) { skip = 1; return }
+            const tag = RENAME[name] || name
+            const attrs = ALLOWED_TAGS.has(tag) ? attrsFor(tag, attribs) : null
+            const written = !!attrs
+            if (written) out += `<${tag}${attrs.map(([k, v]) => ` ${k}="${escAttr(v)}"`).join('')}${VOID_TAGS.has(tag) ? ' /' : ''}>`
+            if (!VOID_TAGS.has(name)) stack.push({ name, tag, written })
         },
-        allowedClasses: { div: ['blg-callout'], p: ['blg-callout'] },
-        allowedSchemes: ['https', 'http', 'mailto', 'tel'],
-        allowedSchemesByTag: { img: ['https'] },
-        allowProtocolRelative: false,
-        disallowedTagsMode: 'discard',
-        // Conteúdo de script/style/iframe não vira texto solto
-        nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math', 'template'],
-        transformTags: {
-            b: 'strong',
-            i: 'em',
-            h1: 'h2',
-            a: (tag, attribs) => {
-                const href = (attribs.href || '').trim()
-                if (!isSafeHref(href)) return { tagName: 'a', attribs: {} }
-                const out = { href }
-                if (attribs.title) out.title = String(attribs.title).slice(0, 200)
-                // Link para fora abre em outra aba e não passa a página de origem
-                if (isExternal(href) || attribs.target === '_blank') {
-                    out.target = '_blank'
-                    out.rel = 'noopener noreferrer'
-                }
-                return { tagName: 'a', attribs: out }
-            },
-            img: (tag, attribs) => {
-                const src = (attribs.src || '').trim()
-                if (!isSafeImageUrl(src)) return { tagName: 'img', attribs: {} }
-                const out = { src, alt: String(attribs.alt || '').slice(0, 200), loading: 'lazy' }
-                for (const k of ['width', 'height']) {
-                    const n = Number(attribs[k])
-                    if (Number.isInteger(n) && n > 0 && n <= 4000) out[k] = String(n)
-                }
-                return { tagName: 'img', attribs: out }
-            },
+        ontext(text) {
+            if (!skip) out += escText(text)
         },
-        exclusiveFilter: (frame) => (frame.tag === 'img' && !frame.attribs.src) || (frame.tag === 'a' && !frame.attribs.href && !frame.text.trim()),
-    })
+        onclosetag(name) {
+            if (skip) { skip--; return }
+            if (VOID_TAGS.has(name)) return
+            const i = stack.map((e) => e.name).lastIndexOf(name)
+            if (i === -1) return
+            while (stack.length > i) {
+                const e = stack.pop()
+                if (e.written) out += `</${e.tag}>`
+            }
+        },
+    }, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true, recognizeSelfClosing: false, recognizeCDATA: false })
+    parser.write(String(raw || ''))
+    parser.end()
+    while (stack.length) {
+        const e = stack.pop()
+        if (e.written) out += `</${e.tag}>`
+    }
 
     // Sumário: ids estáveis a partir do texto de cada <h2> (repetidos ganham -2, -3...)
-    const withIds = html.replace(/<(h2|h3)>([\s\S]*?)<\/\1>/g, (m, tag, inner) => {
+    const used = new Set()
+    const toc = []
+    const withIds = out.replace(/<(h2|h3)>([\s\S]*?)<\/\1>/g, (m, tag, inner) => {
         const text = plainText(inner).slice(0, 160)
         let id = slugify(text, 60) || 'secao'
         let n = 2
@@ -153,7 +185,7 @@ const cleanLine = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007
  * Campos: title, slug, category, lead, seoTitle, seoDescription, coverUrl, coverAlt,
  * html, sources [{ title, url }], author, status (draft|published), publishedAt, featured.
  */
-function postDataOf(body) {
+async function postDataOf(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Dados do artigo inválidos.' }
     const str = (k) => (body[k] == null ? '' : body[k])
     for (const k of ['title', 'slug', 'category', 'lead', 'seoTitle', 'seoDescription', 'coverUrl', 'coverAlt', 'html', 'author', 'status', 'publishedAt']) {
@@ -164,7 +196,7 @@ function postDataOf(body) {
     if (title.length < 5 || title.length > 140) return { error: 'O título precisa ter de 5 a 140 letras.' }
 
     const slug = String(str('slug')).trim().toLowerCase() || slugify(title)
-    if (!SLUG_RE.test(slug) || slug.length < 3 || slug.length > 80) return { error: 'O endereço precisa ter de 3 a 80 letras minúsculas, números e hífens (ex.: limite-do-mei-2027).' }
+    if (slug.length < 3 || slug.length > 80 || !SLUG_RE.test(slug)) return { error: 'O endereço precisa ter de 3 a 80 letras minúsculas, números e hífens (ex.: limite-do-mei-2027).' }
 
     const category = String(str('category'))
     if (!CATEGORIES.includes(category)) return { error: 'Escolha a categoria do artigo.' }
@@ -185,7 +217,7 @@ function postDataOf(body) {
     if (rawHtml.length > MAX_HTML) return { error: 'O texto do artigo está grande demais.' }
     let article
     try {
-        article = cleanArticleHtml(rawHtml)
+        article = await cleanArticleHtml(rawHtml)
     } catch (err) {
         console.error('[blog] limpeza do texto:', err && err.message)
         return { error: 'Não deu para conferir o texto do artigo agora. Tente de novo em alguns minutos.' }
