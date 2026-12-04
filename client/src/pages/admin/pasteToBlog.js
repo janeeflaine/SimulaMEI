@@ -239,6 +239,7 @@ export function markdownToBlog(text) {
 
 // Texto que já é HTML (código copiado do VS Code, de outro artigo...) cola como está
 const LOOKS_LIKE_SOURCE = /^\s*<(p|h[1-6]|ul|ol|li|div|table|blockquote|figure|details|strong|em|a|br|section)[\s>/]/i
+export const looksLikeHtmlSource = (text) => LOOKS_LIKE_SOURCE.test(String(text || ''))
 
 /**
  * Decide o que fazer com o que foi colado. Devolve { html, blocks, droppedTitle } para trocar

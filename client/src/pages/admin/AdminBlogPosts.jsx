@@ -3,13 +3,14 @@ import DOMPurify from 'dompurify'
 import {
     Plus, Pencil, Trash2, ExternalLink, ArrowLeft, Save, AlertTriangle, ImagePlus, X,
     Heading2, Heading3, Bold, Italic, List, ListOrdered, Link2, Quote, Table, Lightbulb, Eye, PenLine,
-    FileText, Star, Search, Loader2, ListCollapse,
+    FileText, Star, Search, Loader2, ListCollapse, Type, Code,
 } from 'lucide-react'
 import Select from '../../components/ui/Select'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { showToast } from '../../utils/toast'
 import { auth, getJson, coverOf, categoryOf, CATEGORIES, SITE } from '../../components/blog/blogShared'
-import { pasteToBlog } from './pasteToBlog'
+import { pasteToBlog, looksLikeHtmlSource } from './pasteToBlog'
+import { serializeBlog, tidyBlogHtml, normalizeVisual, insertBlocks, visualIsEmpty, hasBlockHtml } from './visualHtml'
 import '../blog/Blog.css'
 
 const TZ = 'America/Sao_Paulo'
@@ -213,6 +214,20 @@ const TOOLS = [
     { id: 'img', icon: ImagePlus, label: 'Imagem' },
 ]
 
+// Modo visual: comandos do navegador para cada botão, e os blocos prontos do blog
+const COMMANDS = {
+    h2: ['formatBlock', 'h2'], h3: ['formatBlock', 'h3'], p: ['formatBlock', 'p'], quote: ['formatBlock', 'blockquote'],
+    b: ['bold'], i: ['italic'], ul: ['insertUnorderedList'], ol: ['insertOrderedList'],
+}
+const SNIPPETS = {
+    callout: '<div class="blg-callout"><p><strong>Na prática:</strong> o que a pessoa deve fazer.</p></div><p><br></p>',
+    table: '<table><thead><tr><th>Coluna</th><th>Valor</th></tr></thead><tbody><tr><td>Linha</td><td>R$ 0,00</td></tr></tbody></table><p><br></p>',
+    faq: '<details open><summary>Pergunta?</summary><p>Resposta.</p></details><p><br></p>',
+}
+const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// No modo visual as perguntas ficam sempre abertas, para dar para editar a resposta
+const openAll = (el) => el.querySelectorAll('details').forEach((d) => { if (!d.open) d.open = true })
+
 function Counter({ value, ideal, max }) {
     const n = value.length
     return <span className={`abg-count${n > ideal ? ' is-over' : ''}`}>{n}/{ideal}{n > max ? ' (longo demais)' : ''}</span>
@@ -226,16 +241,38 @@ export function PostEditor({ id, onClose }) {
     const [error, setError] = useState('')
     const [saving, setSaving] = useState(false)
     const [uploading, setUploading] = useState('')
-    const [mode, setMode] = useState('write')
+    const [mode, setMode] = useState('visual')
     const [linkOpen, setLinkOpen] = useState(false)
     const [link, setLink] = useState({ url: '', text: '' })
+    const [imgBox, setImgBox] = useState(null)
+    const [visualKey, setVisualKey] = useState(0)
     const [slugTouched, setSlugTouched] = useState(!!id)
     const [postId, setPostId] = useState(id || null)
     const areaRef = useRef(null)
     const bodyImgRef = useRef(null)
     const coverRef = useRef(null)
     const errorRef = useRef(null)
+    const visualRef = useRef(null)
+    const rangeRef = useRef(null)
+    const formRef = useRef(null)
+    formRef.current = form
     const { confirm, dialog } = useConfirmDialog()
+    const ready = !!form
+
+    // Ao abrir a aba Visual (ou depois de salvar), a caixa editável recebe o HTML atual.
+    // Ela não é controlada pelo React: cada mudança dentro dela vira HTML em form.html.
+    useEffect(() => {
+        const el = visualRef.current
+        if (mode !== 'visual' || !el) return undefined
+        el.innerHTML = DOMPurify.sanitize(formRef.current?.html || '', { ADD_ATTR: ['target'] })
+        normalizeVisual(el)
+        openAll(el)
+        el.classList.toggle('is-empty', visualIsEmpty(el))
+        rangeRef.current = null
+        const reopen = (e) => { if (e.target.tagName === 'DETAILS' && !e.target.open) e.target.open = true }
+        el.addEventListener('toggle', reopen, true)
+        return () => el.removeEventListener('toggle', reopen, true)
+    }, [mode, visualKey, ready])
 
     useEffect(() => {
         if (!id) { setForm(EMPTY); setSaved(EMPTY); return }
@@ -318,15 +355,92 @@ export function PostEditor({ id, onClose }) {
         }
     }
 
+    // ─── Modo visual ───
+    const syncVisual = (e) => {
+        const el = visualRef.current
+        if (!el) return
+        // Durante a digitação com acento composto não mexe na estrutura
+        if (!e?.nativeEvent?.isComposing) normalizeVisual(el)
+        openAll(el)
+        el.classList.toggle('is-empty', visualIsEmpty(el))
+        set('html', serializeBlog(el))
+    }
+    const inVisual = (range) => !!(range && visualRef.current && visualRef.current.contains(range.commonAncestorContainer))
+    const saveRange = () => {
+        const sel = window.getSelection()
+        if (sel && sel.rangeCount && inVisual(sel.getRangeAt(0))) rangeRef.current = sel.getRangeAt(0).cloneRange()
+    }
+    // Cursor dentro da caixa: onde estava, ou no fim do texto
+    const restoreRange = () => {
+        const el = visualRef.current
+        if (!el) return
+        el.focus()
+        const sel = window.getSelection()
+        let r = rangeRef.current && el.contains(rangeRef.current.commonAncestorContainer) ? rangeRef.current : null
+        if (!r && sel.rangeCount && inVisual(sel.getRangeAt(0))) return
+        if (!r) { r = document.createRange(); r.selectNodeContents(el); r.collapse(false) }
+        sel.removeAllRanges()
+        sel.addRange(r)
+    }
+    const putHtml = (html) => {
+        restoreRange()
+        document.execCommand('insertHTML', false, html)
+        syncVisual()
+    }
+    // Quadro, tabela, pergunta e imagem entram como bloco depois do parágrafo atual
+    const putBlocks = (html, select = 'sample') => {
+        restoreRange()
+        insertBlocks(visualRef.current, html, select)
+        syncVisual()
+        saveRange()
+    }
+    const visualTool = (t) => {
+        if (SNIPPETS[t.id]) { putBlocks(SNIPPETS[t.id]); return }
+        restoreRange()
+        if (COMMANDS[t.id]) document.execCommand(COMMANDS[t.id][0], false, COMMANDS[t.id][1])
+        syncVisual()
+        saveRange()
+    }
+    // Colar no modo visual: documento e markdown viram blog; HTML colado como texto vira o próprio HTML
+    const onVisualPaste = (e) => {
+        const cd = e.clipboardData
+        if (!cd) return
+        const plain = cd.getData('text/plain') || ''
+        const rich = cd.getData('text/html') || ''
+        let html = ''
+        let droppedTitle = false
+        try {
+            if (looksLikeHtmlSource(plain)) html = tidyBlogHtml(DOMPurify.sanitize(plain))
+            else if (/blg-callout|<details|<summary/i.test(rich)) html = tidyBlogHtml(DOMPurify.sanitize(rich))
+            else {
+                const out = pasteToBlog(cd)
+                if (out) { html = out.html; droppedTitle = out.droppedTitle }
+            }
+        } catch { html = '' }
+        if (!html) return
+        e.preventDefault()
+        const clean = DOMPurify.sanitize(html)
+        if (hasBlockHtml(clean)) { insertBlocks(visualRef.current, clean, 'end'); syncVisual() } else {
+            document.execCommand('insertHTML', false, clean)
+            syncVisual()
+        }
+        if (droppedTitle) showToast('O título principal ficou de fora: ele vai no campo Título.', 'success')
+    }
+    // Clicar na pergunta não fecha a resposta enquanto se escreve
+    const keepOpen = (e) => { if (e.target.closest && e.target.closest('summary')) e.preventDefault() }
+    const setParagraphs = () => { try { document.execCommand('defaultParagraphSeparator', false, 'p') } catch { /* navegador antigo */ } }
+
     const tool = (t) => {
-        if (mode !== 'write') setMode('write')
+        if (mode === 'visual') saveRange()
         if (t.id === 'link') {
             const el = areaRef.current
-            setLink({ url: '', text: el ? form.html.slice(el.selectionStart, el.selectionEnd) : '' })
+            const text = mode === 'visual' ? (rangeRef.current && inVisual(rangeRef.current) ? rangeRef.current.toString() : '') : (el ? form.html.slice(el.selectionStart, el.selectionEnd) : '')
+            setLink({ url: '', text })
             setLinkOpen(true)
             return
         }
         if (t.id === 'img') { bodyImgRef.current?.click(); return }
+        if (mode === 'visual') { visualTool(t); return }
         insert(t.wrap[0], t.wrap[1], t.sample, t.block)
     }
 
@@ -335,8 +449,17 @@ export function PostEditor({ id, onClose }) {
         if (!/^(https:\/\/|http:\/\/|\/(?!\/)|mailto:)/i.test(url)) { showToast('O link precisa começar com https:// ou / (página do site).', 'error'); return }
         const text = (link.text || url).replace(/[<>]/g, '')
         const safe = url.replace(/"/g, '%22')
-        insert(`<a href="${safe}">`, '</a>', text)
+        if (mode === 'visual') putHtml(`<a href="${escHtml(url)}">${escHtml(text)}</a>`)
+        else insert(`<a href="${safe}">`, '</a>', text)
         setLinkOpen(false)
+    }
+
+    const addImage = () => {
+        const alt = imgBox.alt.trim()
+        if (!alt) { showToast('Escreva a descrição da imagem.', 'error'); return }
+        const cap = imgBox.caption.trim()
+        putBlocks(`<figure><img src="${escHtml(imgBox.url)}" alt="${escHtml(alt)}">${cap ? `<figcaption>${escHtml(cap)}</figcaption>` : ''}</figure><p><br></p>`, 'end')
+        setImgBox(null)
     }
 
     const onBodyImage = async (e) => {
@@ -346,8 +469,13 @@ export function PostEditor({ id, onClose }) {
         setUploading('body')
         try {
             const url = await uploadImage(file, false)
-            insert(`<figure><img src="${url}" alt="`, '" /><figcaption>Legenda (opcional)</figcaption></figure>', 'Descreva a imagem', true)
-            showToast('Imagem enviada. Escreva a descrição dela no texto.', 'success')
+            if (mode === 'visual') {
+                setLinkOpen(false)
+                setImgBox({ url, alt: '', caption: '' })
+            } else {
+                insert(`<figure><img src="${url}" alt="`, '" /><figcaption>Legenda (opcional)</figcaption></figure>', 'Descreva a imagem', true)
+                showToast('Imagem enviada. Escreva a descrição dela no texto.', 'success')
+            }
         } catch (err) { showToast(err.message, 'error') } finally { setUploading('') }
     }
 
@@ -380,7 +508,7 @@ export function PostEditor({ id, onClose }) {
             const p = out.post
             const f = { ...EMPTY, ...p, publishedAt: toInput(p.publishedAt), sources: p.sources || [] }
             for (const k of ['id', 'updatedAt', 'createdAt', 'readMinutes']) delete f[k]
-            setForm(f); setSaved(f); setPostId(p.id); setSlugTouched(true)
+            setForm(f); setSaved(f); setPostId(p.id); setSlugTouched(true); setVisualKey((k) => k + 1)
             setMeta({ status: p.status, publishedAt: p.publishedAt, slug: p.slug })
             const live = p.status === 'published' && new Date(p.publishedAt) <= new Date()
             showToast(p.status === 'draft' ? 'Rascunho salvo.' : live ? 'Artigo salvo e publicado no blog.' : `Artigo agendado para ${dateTimeBR(p.publishedAt)}.`, 'success')
@@ -440,15 +568,16 @@ export function PostEditor({ id, onClose }) {
                         <div className="abg-body__head">
                             <h2>Texto do artigo</h2>
                             <div className="abg-seg" role="tablist" aria-label="Modo">
-                                <button type="button" role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'is-on' : ''} onClick={() => setMode('write')}><PenLine size={15} aria-hidden="true" />Escrever</button>
+                                <button type="button" role="tab" aria-selected={mode === 'visual'} className={mode === 'visual' ? 'is-on' : ''} onClick={() => setMode('visual')}><Type size={15} aria-hidden="true" />Visual</button>
+                                <button type="button" role="tab" aria-selected={mode === 'html'} className={mode === 'html' ? 'is-on' : ''} onClick={() => setMode('html')}><Code size={15} aria-hidden="true" />HTML</button>
                                 <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'is-on' : ''} onClick={() => setMode('preview')}><Eye size={15} aria-hidden="true" />Ver como fica</button>
                             </div>
                         </div>
-                        {mode === 'write' && (
+                        {mode !== 'preview' && (
                             <>
                                 <div className="abg-tools" role="toolbar" aria-label="Formatação">
                                     {TOOLS.map((t) => (
-                                        <button key={t.id} type="button" className="abg-tool" onClick={() => tool(t)} title={t.label} aria-label={t.label} disabled={t.id === 'img' && uploading === 'body'}>
+                                        <button key={t.id} type="button" className="abg-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => tool(t)} title={t.label} aria-label={t.label} disabled={t.id === 'img' && uploading === 'body'}>
                                             {t.id === 'img' && uploading === 'body' ? <Loader2 size={17} className="abg-spin" aria-hidden="true" /> : <t.icon size={17} aria-hidden="true" />}
                                         </button>
                                     ))}
@@ -464,9 +593,28 @@ export function PostEditor({ id, onClose }) {
                                         </div>
                                     </div>
                                 )}
-                                <textarea ref={areaRef} className="abg-html" value={form.html} onChange={(e) => set('html', e.target.value)} onPaste={onPaste} spellCheck="true" lang="pt-BR" aria-label="Texto do artigo em HTML"
-                                    placeholder={'<p>Comece pelo que a pessoa precisa saber.</p>\n<h2>Primeira seção</h2>\n<p>...</p>'} />
-                                <p className="abg-help">Use os botões acima para os títulos, listas, links e quadros. Texto copiado de um documento (doc, Google Docs, Word) ou em markdown já cola em HTML, com títulos, listas, negrito e links; Ctrl+Z desfaz. Cada &lt;h2&gt; vira um item de "Neste artigo". Scripts, estilos e códigos de fora são tirados ao salvar.</p>
+                                {imgBox && (
+                                    <div className="abg-linkbox">
+                                        <label className="abg-field">Descrição da imagem (para leitores de tela)<input value={imgBox.alt} maxLength={200} onChange={(e) => setImgBox({ ...imgBox, alt: e.target.value })} placeholder="Tela do PGMEI com a guia de agosto" autoFocus /></label>
+                                        <label className="abg-field">Legenda (opcional)<input value={imgBox.caption} maxLength={200} onChange={(e) => setImgBox({ ...imgBox, caption: e.target.value })} placeholder="Fonte: Receita Federal" /></label>
+                                        <div className="abg-linkbox__actions">
+                                            <button type="button" className="abg-btn" onClick={() => setImgBox(null)}>Cancelar</button>
+                                            <button type="button" className="abg-btn abg-btn--primary" onClick={addImage}>Inserir imagem</button>
+                                        </div>
+                                    </div>
+                                )}
+                                {mode === 'visual' ? (
+                                    <div className="blg abg-visual-wrap">
+                                        <div ref={visualRef} className="abg-visual blg-prose" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Texto do artigo" lang="pt-BR" spellCheck="true"
+                                            data-placeholder="Comece pelo que a pessoa precisa saber."
+                                            onInput={syncVisual} onPaste={onVisualPaste} onFocus={setParagraphs} onClick={keepOpen} onKeyUp={saveRange} onMouseUp={saveRange} onBlur={saveRange} />
+                                    </div>
+                                ) : (
+                                    <textarea ref={areaRef} className="abg-html" value={form.html} onChange={(e) => set('html', e.target.value)} onPaste={onPaste} spellCheck="true" lang="pt-BR" aria-label="Texto do artigo em HTML"
+                                        placeholder={'<p>Comece pelo que a pessoa precisa saber.</p>\n<h2>Primeira seção</h2>\n<p>...</p>'} />
+                                )}
+                                {mode === 'visual' && <p className="abg-help">Escreva como num documento: os botões acima fazem títulos, listas, links, quadros, tabelas, perguntas e imagens (Ctrl+B e Ctrl+I também valem). Colar de um doc, do Google Docs ou do Word mantém a formatação. A aba HTML mostra o mesmo texto em código; as duas mexem no mesmo artigo.</p>}
+                                {mode === 'html' && <p className="abg-help">Use os botões acima para os títulos, listas, links e quadros. Texto copiado de um documento (doc, Google Docs, Word) ou em markdown já cola em HTML, com títulos, listas, negrito e links; Ctrl+Z desfaz. Cada &lt;h2&gt; vira um item de "Neste artigo". Scripts, estilos e códigos de fora são tirados ao salvar.</p>}
                             </>
                         )}
                         {mode === 'preview' && (

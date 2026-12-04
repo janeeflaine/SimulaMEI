@@ -140,6 +140,17 @@
 .abg-tool:disabled { opacity: 0.5; cursor: default; }
 .abg-html { display: block; width: 100%; min-height: 460px; box-sizing: border-box; padding: 14px 16px; border: 1.5px solid var(--abg-line); border-radius: 0 0 12px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; line-height: 1.6; color: var(--abg-text); resize: vertical; background: #fff; }
 .abg-html:focus { outline: none; border-color: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15); }
+/* Aba Visual: a caixa editável com a cara do blog */
+.abg-visual-wrap.blg { padding: 0; background: transparent; }
+.abg-visual { display: block; min-height: 460px; box-sizing: border-box; padding: 18px 20px; border: 1.5px solid var(--abg-line); border-radius: 0 0 12px 12px; background: #fff; overflow-wrap: anywhere; cursor: text; }
+.abg-visual:focus { outline: none; border-color: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15); }
+.abg-visual { position: relative; }
+.abg-visual.is-empty::before { content: attr(data-placeholder); position: absolute; left: 20px; top: 18px; right: 20px; color: var(--abg-muted); pointer-events: none; }
+.abg-visual summary { cursor: text; }
+.abg-visual img { max-width: 100%; height: auto; border-radius: 10px; }
+.abg-visual figure { margin: 0 0 1.2em; }
+.abg-visual figcaption { font-size: 0.875rem; color: var(--abg-muted); margin-top: 6px; }
+.abg-visual blockquote { margin: 0 0 1.2em; padding-left: 16px; border-left: 3px solid var(--abg-line); color: #334155; }
 .abg-linkbox { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1.5px solid var(--abg-line); border-bottom: 0; background: #fff; }
 .abg-linkbox__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .abg-body .abg-help { margin-top: 10px; }
@@ -196,7 +207,7 @@
     .abg-linkbox, .abg-source { grid-template-columns: minmax(0, 1fr); }
     .abg-source { padding-bottom: 12px; border-bottom: 1px solid var(--abg-line); }
     .abg-source .abg-icon-btn { justify-self: end; }
-    .abg-html { min-height: 360px; }
+    .abg-html, .abg-visual { min-height: 360px; }
     .abg-tabs { width: auto; overflow-x: auto; }
     .abg-tabs button { flex: none; }
 }
