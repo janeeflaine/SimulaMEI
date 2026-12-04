@@ -9,6 +9,7 @@ import Select from '../../components/ui/Select'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { showToast } from '../../utils/toast'
 import { auth, getJson, coverOf, categoryOf, CATEGORIES, SITE } from '../../components/blog/blogShared'
+import { pasteToBlog } from './pasteToBlog'
 import '../blog/Blog.css'
 
 const TZ = 'America/Sao_Paulo'
@@ -284,6 +285,38 @@ export function PostEditor({ id, onClose }) {
         })
     }
 
+    // Coloca o texto onde está o cursor; pelo navegador, para o Ctrl+Z desfazer
+    const putText = (text, block) => {
+        const el = areaRef.current
+        if (!el) return
+        const value = el.value
+        const start = el.selectionStart
+        const pre = block && start > 0 && value[start - 1] !== '\n' ? '\n' : ''
+        const full = pre + text + (block ? '\n' : '')
+        el.focus()
+        let done = false
+        try { done = document.execCommand('insertText', false, full) } catch { done = false }
+        if (!done) {
+            const end = el.selectionEnd
+            set('html', value.slice(0, start) + full + value.slice(end))
+            requestAnimationFrame(() => { el.setSelectionRange(start + full.length, start + full.length) })
+        }
+    }
+
+    // Texto copiado de um documento (doc, Google Docs, Word, página) ou em markdown vira HTML ao colar
+    const onPaste = (e) => {
+        let out = null
+        try { out = pasteToBlog(e.clipboardData) } catch { out = null }
+        if (!out) return
+        e.preventDefault()
+        putText(out.html, out.blocks)
+        if (out.blocks) {
+            showToast(out.droppedTitle
+                ? 'Colado com a formatação. O título principal ficou de fora: ele vai no campo Título.'
+                : 'Colado com a formatação: títulos, listas, negrito e links viraram HTML.', 'success')
+        }
+    }
+
     const tool = (t) => {
         if (mode !== 'write') setMode('write')
         if (t.id === 'link') {
@@ -430,9 +463,9 @@ export function PostEditor({ id, onClose }) {
                                         </div>
                                     </div>
                                 )}
-                                <textarea ref={areaRef} className="abg-html" value={form.html} onChange={(e) => set('html', e.target.value)} spellCheck="true" lang="pt-BR" aria-label="Texto do artigo em HTML"
+                                <textarea ref={areaRef} className="abg-html" value={form.html} onChange={(e) => set('html', e.target.value)} onPaste={onPaste} spellCheck="true" lang="pt-BR" aria-label="Texto do artigo em HTML"
                                     placeholder={'<p>Comece pelo que a pessoa precisa saber.</p>\n<h2>Primeira seção</h2>\n<p>...</p>'} />
-                                <p className="abg-help">Use os botões acima para os títulos, listas, links e quadros. Cada &lt;h2&gt; vira um item de "Neste artigo". Scripts, estilos e códigos de fora são tirados ao salvar.</p>
+                                <p className="abg-help">Use os botões acima para os títulos, listas, links e quadros. Texto copiado de um documento (doc, Google Docs, Word) ou em markdown já cola em HTML, com títulos, listas, negrito e links; Ctrl+Z desfaz. Cada &lt;h2&gt; vira um item de "Neste artigo". Scripts, estilos e códigos de fora são tirados ao salvar.</p>
                             </>
                         )}
                         {mode === 'preview' && (

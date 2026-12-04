@@ -61,6 +61,8 @@ export function setPageMeta({ title, description, image }) {
     put('meta[property="og:title"]', 'property', 'og:title', title)
     put('meta[property="og:description"]', 'property', 'og:description', description)
     put('meta[property="og:image"]', 'property', 'og:image', image ? (image.startsWith('/') ? SITE + image : image) : '')
+    // Google Discover: permite prévia grande (exige imagem >= 1200px)
+    put('meta[name="robots"]', 'name', 'robots', 'max-image-preview:large')
 }
 
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` })
