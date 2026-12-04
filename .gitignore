@@ -34,3 +34,4 @@ server/certs/*.key
 .vercel
 .env*.local
 videos/
+blogitens/
